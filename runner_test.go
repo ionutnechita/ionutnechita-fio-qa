@@ -494,7 +494,7 @@ func TestParseRealFioOutput(t *testing.T) {
 	if want := 2935783424.0 / 1024 / 1024; result.TotalBWMBps != want {
 		t.Errorf("total bandwidth = %v MiB/s, want %v", result.TotalBWMBps, want)
 	}
-	if want := 864.907348 / 1000; result.AvgLatencyUs != want {
+	if want := out.Jobs[0].Write.LatNs.Mean / 1000; out.Jobs[0].Write.LatNs.Mean != 864.907348 || result.AvgLatencyUs != want {
 		t.Errorf("average latency = %v us, want %v (write latency only)", result.AvgLatencyUs, want)
 	}
 	if len(out.Jobs[0].Read.Clat.Percentile) != 0 {
