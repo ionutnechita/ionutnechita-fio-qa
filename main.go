@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/olekukonko/tablewriter"
+	"github.com/olekukonko/tablewriter/pkg/twwidth"
+	"github.com/olekukonko/tablewriter/tw"
 )
 
 // FioTest represents a single fio test configuration
@@ -318,9 +320,8 @@ func parseFioOutput(filename string) (*FioOutput, error) {
 
 func displayTestResult(result TestResult) {
 	if result.Status == "FAILED" {
-		table := tablewriter.NewWriter(os.Stdout)
-		table.SetHeader([]string{"Metric", "Value"})
-		configureTable(table, 2)
+		table := newReportTable("Metric", "Value")
+		table.aligns = []tw.Align{tw.AlignLeft, tw.AlignLeft}
 		table.Append([]string{"Status", fmt.Sprintf("❌ %s", result.Status)})
 		if result.Error != nil {
 			table.Append([]string{"Error", result.Error.Error()})
@@ -333,9 +334,8 @@ func displayTestResult(result TestResult) {
 
 	// Test Info
 	fmt.Println("Test Information")
-	infoTable := tablewriter.NewWriter(os.Stdout)
-	infoTable.SetHeader([]string{"Metric", "Value"})
-	configureTable(infoTable, 2)
+	infoTable := newReportTable("Metric", "Value")
+	infoTable.aligns = []tw.Align{tw.AlignLeft, tw.AlignLeft}
 	infoTable.Append([]string{"Status", "✅ PASSED"})
 	infoTable.Append([]string{"Test Name", result.TestName})
 	infoTable.Append([]string{"Description", result.Description})
@@ -345,9 +345,7 @@ func displayTestResult(result TestResult) {
 
 	// IOPS Statistics
 	fmt.Println("IOPS Statistics")
-	iopsTable := tablewriter.NewWriter(os.Stdout)
-	iopsTable.SetHeader([]string{"", "Read", "Write", "Total"})
-	configureTable(iopsTable, 4)
+	iopsTable := newReportTable("", "Read", "Write", "Total")
 	iopsTable.Append([]string{"IOPS", fmt.Sprintf("%.0f", result.ReadIOPS), fmt.Sprintf("%.0f", result.WriteIOPS), fmt.Sprintf("%.0f", result.TotalIOPS)})
 	if job != nil {
 		iopsTable.Append([]string{"IOPS Min", fmt.Sprintf("%.0f", job.Read.IOPSMin), fmt.Sprintf("%.0f", job.Write.IOPSMin), "-"})
@@ -360,9 +358,7 @@ func displayTestResult(result TestResult) {
 
 	// Bandwidth Statistics
 	fmt.Println("Bandwidth Statistics")
-	bwTable := tablewriter.NewWriter(os.Stdout)
-	bwTable.SetHeader([]string{"", "Read (MB/s)", "Write (MB/s)", "Total (MB/s)"})
-	configureTable(bwTable, 4)
+	bwTable := newReportTable("", "Read (MB/s)", "Write (MB/s)", "Total (MB/s)")
 	bwTable.Append([]string{"Bandwidth", fmt.Sprintf("%.2f", result.ReadBWMBps), fmt.Sprintf("%.2f", result.WriteBWMBps), fmt.Sprintf("%.2f", result.TotalBWMBps)})
 	if job != nil {
 		bwTable.Append([]string{"BW Min", fmt.Sprintf("%.2f", job.Read.BWMin/1024), fmt.Sprintf("%.2f", job.Write.BWMin/1024), "-"})
@@ -374,9 +370,7 @@ func displayTestResult(result TestResult) {
 
 	// Latency Statistics
 	fmt.Println("Latency Statistics (microseconds)")
-	latTable := tablewriter.NewWriter(os.Stdout)
-	latTable.SetHeader([]string{"", "Read", "Write"})
-	configureTable(latTable, 3)
+	latTable := newReportTable("", "Read", "Write")
 	if job != nil {
 		latTable.Append([]string{"Submission Lat (slat) Min", fmt.Sprintf("%.2f", job.Read.Slat.Min/1000), fmt.Sprintf("%.2f", job.Write.Slat.Min/1000)})
 		latTable.Append([]string{"Submission Lat (slat) Max", fmt.Sprintf("%.2f", job.Read.Slat.Max/1000), fmt.Sprintf("%.2f", job.Write.Slat.Max/1000)})
@@ -399,9 +393,7 @@ func displayTestResult(result TestResult) {
 	// Completion Latency Percentiles
 	if job != nil && len(job.Read.Clat.Percentile) > 0 {
 		fmt.Println("Completion Latency Percentiles (microseconds) - Read")
-		percTable := tablewriter.NewWriter(os.Stdout)
-		percTable.SetHeader([]string{"Percentile", "Latency (μs)"})
-		configureTable(percTable, 2)
+		percTable := newReportTable("Percentile", "Latency (μs)")
 
 		// Sort and display key percentiles
 		percentiles := []string{"1.000000", "5.000000", "10.000000", "20.000000", "30.000000", "40.000000",
@@ -419,10 +411,8 @@ func displayTestResult(result TestResult) {
 	// CPU Usage
 	if job != nil {
 		fmt.Println("CPU Usage")
-		cpuTable := tablewriter.NewWriter(os.Stdout)
-		cpuTable.SetHeader([]string{"Metric", "Value"})
-		configureTable(cpuTable, 2)
-		cpuTable.SetColumnAlignment([]int{tablewriter.ALIGN_LEFT, tablewriter.ALIGN_RIGHT})
+		cpuTable := newReportTable("Metric", "Value")
+		cpuTable.aligns = []tw.Align{tw.AlignLeft, tw.AlignRight}
 		cpuTable.Append([]string{"User CPU", fmt.Sprintf("%.2f%%", job.UsrCPU)})
 		cpuTable.Append([]string{"System CPU", fmt.Sprintf("%.2f%%", job.SysCPU)})
 		cpuTable.Append([]string{"Context Switches", fmt.Sprintf("%d", job.Ctx)})
@@ -435,10 +425,8 @@ func displayTestResult(result TestResult) {
 	// Disk Utilization
 	if len(result.DiskUtil) > 0 {
 		fmt.Println("Disk Utilization")
-		diskTable := tablewriter.NewWriter(os.Stdout)
-		diskTable.SetHeader([]string{"Device", "Rd IOPS", "Wr IOPS", "Rd Sectors", "Wr Sectors", "Util%"})
-		configureTable(diskTable, 6)
-		diskTable.SetColumnAlignment([]int{tablewriter.ALIGN_LEFT, tablewriter.ALIGN_RIGHT, tablewriter.ALIGN_RIGHT, tablewriter.ALIGN_RIGHT, tablewriter.ALIGN_RIGHT, tablewriter.ALIGN_RIGHT})
+		diskTable := newReportTable("Device", "Rd IOPS", "Wr IOPS", "Rd Sectors", "Wr Sectors", "Util%")
+		diskTable.aligns = []tw.Align{tw.AlignLeft, tw.AlignRight, tw.AlignRight, tw.AlignRight, tw.AlignRight, tw.AlignRight}
 		for _, disk := range result.DiskUtil {
 			diskTable.Append([]string{
 				disk.Name,
@@ -466,43 +454,99 @@ func getPercentile(percentiles map[string]float64, key string) float64 {
 	return 0
 }
 
-// configureTable sets uniform table styling with fixed width
-// All tables will have the same total width for perfect alignment
-func configureTable(table *tablewriter.Table, colCount int) {
-	table.SetBorder(true)
-	table.SetRowLine(true)
-	table.SetAutoWrapText(false)
-	table.SetColumnSeparator("│")
-	table.SetCenterSeparator("┼")
-	table.SetRowSeparator("─")
+// Minimum content widths per column count, chosen so that every table ends up
+// with the same total width (~115 characters).
+var reportColumnWidths = map[int][]int{
+	2: {40, 66},                 // Test Info, CPU Usage, Percentiles
+	3: {40, 32, 31},             // Latency, Highlights
+	4: {40, 20, 20, 20},         // IOPS, Bandwidth
+	6: {40, 11, 11, 11, 11, 10}, // Details, Disk Utilization
+}
 
-	// Set fixed column widths to ensure all tables have identical total width
-	// Target: all tables aligned at ~115 characters total width
-	// Each cell format: │ space content space │
-	switch colCount {
-	case 2: // Test Info, CPU Usage, Percentiles
-		table.SetColMinWidth(0, 40)
-		table.SetColMinWidth(1, 66)
-		// Total: 40 + 66 + 9 separators ≈ 115 chars
-	case 3: // Latency (3 cols), Highlights
-		table.SetColMinWidth(0, 40)
-		table.SetColMinWidth(1, 32)
-		table.SetColMinWidth(2, 31)
-		// Total: 40 + 32 + 31 + 4 separators = 113 chars (aligned with 2-col tables)
-	case 4: // IOPS, Bandwidth
-		table.SetColMinWidth(0, 40)
-		table.SetColMinWidth(1, 20)
-		table.SetColMinWidth(2, 20)
-		table.SetColMinWidth(3, 20)
-		// Total: 40 + 20*3 + 15 separators ≈ 115 chars
-	case 6: // Details, Disk Utilization
-		table.SetColMinWidth(0, 40)
-		table.SetColMinWidth(1, 11)
-		table.SetColMinWidth(2, 11)
-		table.SetColMinWidth(3, 11)
-		table.SetColMinWidth(4, 11)
-		table.SetColMinWidth(5, 10)
-		// Total: 40 + 11*4 + 10 + 21 separators ≈ 115 chars (aligned with CPU table)
+// ANSI styles for table headers.
+const (
+	headerGreen   = "\033[1;32m"
+	headerYellow  = "\033[1;33m"
+	headerMagenta = "\033[1;35m"
+	ansiReset     = "\033[0m"
+)
+
+// reportTable collects rows and renders them as a bordered table with a
+// line between rows. Columns never shrink below their minimum width and grow
+// to fit longer content.
+type reportTable struct {
+	headers     []string
+	minWidths   []int
+	aligns      []tw.Align
+	headerColor string
+	rows        [][]string
+}
+
+// newReportTable creates a table whose first column is left-aligned and the
+// remaining columns right-aligned.
+func newReportTable(headers ...string) *reportTable {
+	aligns := make([]tw.Align, len(headers))
+	for i := range aligns {
+		aligns[i] = tw.AlignRight
+	}
+	if len(aligns) > 0 {
+		aligns[0] = tw.AlignLeft
+	}
+	return &reportTable{
+		headers:   headers,
+		minWidths: reportColumnWidths[len(headers)],
+		aligns:    aligns,
+	}
+}
+
+func (t *reportTable) Append(row []string) {
+	t.rows = append(t.rows, row)
+}
+
+func (t *reportTable) Render() {
+	// Column width is the widest cell, but never below the minimum.
+	widths := tw.NewMapper[int, int]()
+	for col, header := range t.headers {
+		width := twwidth.Width(header)
+		if col < len(t.minWidths) && t.minWidths[col] > width {
+			width = t.minWidths[col]
+		}
+		for _, row := range t.rows {
+			if col < len(row) && twwidth.Width(row[col]) > width {
+				width = twwidth.Width(row[col])
+			}
+		}
+		widths.Set(col, width+2) // one space of padding on each side
+	}
+
+	headers := make([]string, len(t.headers))
+	for i, header := range t.headers {
+		headers[i] = strings.ToUpper(header)
+		if t.headerColor != "" && header != "" {
+			headers[i] = t.headerColor + headers[i] + ansiReset
+		}
+	}
+
+	table := tablewriter.NewTable(os.Stdout,
+		tablewriter.WithRendition(tw.Rendition{
+			Symbols:  tw.NewSymbols(tw.StyleLight),
+			Settings: tw.Settings{Separators: tw.Separators{BetweenRows: tw.On}},
+		}),
+		tablewriter.WithColumnWidths(widths),
+		tablewriter.WithHeaderAutoFormat(tw.Off),
+		tablewriter.WithHeaderAlignment(tw.AlignCenter),
+		tablewriter.WithHeaderAutoWrap(tw.WrapNone),
+		tablewriter.WithRowAutoWrap(tw.WrapNone),
+		tablewriter.WithRowAlignmentConfig(tw.CellAlignment{PerColumn: t.aligns}),
+	)
+	table.Header(headers)
+	for _, row := range t.rows {
+		if err := table.Append(row); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: could not add table row: %v\n", err)
+		}
+	}
+	if err := table.Render(); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: could not render table: %v\n", err)
 	}
 }
 
@@ -893,14 +937,9 @@ func displaySummary(results []TestResult) {
 	}
 
 	// Display statistics
-	statsTable := tablewriter.NewWriter(os.Stdout)
-	statsTable.SetHeader([]string{"Metric", "Value"})
-	configureTable(statsTable, 2)
-	statsTable.SetColumnAlignment([]int{tablewriter.ALIGN_LEFT, tablewriter.ALIGN_RIGHT})
-	statsTable.SetHeaderColor(
-		tablewriter.Colors{tablewriter.Bold, tablewriter.FgGreenColor},
-		tablewriter.Colors{tablewriter.Bold, tablewriter.FgGreenColor},
-	)
+	statsTable := newReportTable("Metric", "Value")
+	statsTable.aligns = []tw.Align{tw.AlignLeft, tw.AlignRight}
+	statsTable.headerColor = headerGreen
 	statsTable.Append([]string{"Total Tests", strconv.Itoa(len(results))})
 	statsTable.Append([]string{"Passed", strconv.Itoa(passed)})
 	statsTable.Append([]string{"Failed", strconv.Itoa(failed)})
@@ -910,37 +949,9 @@ func displaySummary(results []TestResult) {
 	fmt.Println()
 
 	// Detailed results table
-	detailsTable := tablewriter.NewWriter(os.Stdout)
-	detailsTable.SetHeader([]string{
-		"Test Name",
-		"Status",
-		"IOPS",
-		"BW (MB/s)",
-		"Lat (μs)",
-		"Duration",
-	})
-	// Configure manually instead of using configureTable to have different widths than Disk Utilization
-	detailsTable.SetBorder(true)
-	detailsTable.SetRowLine(true)
-	detailsTable.SetAutoWrapText(false)
-	detailsTable.SetColumnSeparator("│")
-	detailsTable.SetCenterSeparator("┼")
-	detailsTable.SetRowSeparator("─")
-	detailsTable.SetColMinWidth(0, 40)
-	detailsTable.SetColMinWidth(1, 11)
-	detailsTable.SetColMinWidth(2, 11)
-	detailsTable.SetColMinWidth(3, 11)
-	detailsTable.SetColMinWidth(4, 11)
-	detailsTable.SetColMinWidth(5, 10)
-	detailsTable.SetColumnAlignment([]int{tablewriter.ALIGN_LEFT, tablewriter.ALIGN_CENTER, tablewriter.ALIGN_RIGHT, tablewriter.ALIGN_RIGHT, tablewriter.ALIGN_RIGHT, tablewriter.ALIGN_LEFT})
-	detailsTable.SetHeaderColor(
-		tablewriter.Colors{tablewriter.Bold, tablewriter.FgYellowColor},
-		tablewriter.Colors{tablewriter.Bold, tablewriter.FgYellowColor},
-		tablewriter.Colors{tablewriter.Bold, tablewriter.FgYellowColor},
-		tablewriter.Colors{tablewriter.Bold, tablewriter.FgYellowColor},
-		tablewriter.Colors{tablewriter.Bold, tablewriter.FgYellowColor},
-		tablewriter.Colors{tablewriter.Bold, tablewriter.FgYellowColor},
-	)
+	detailsTable := newReportTable("Test Name", "Status", "IOPS", "BW (MB/s)", "Lat (μs)", "Duration")
+	detailsTable.aligns = []tw.Align{tw.AlignLeft, tw.AlignCenter, tw.AlignRight, tw.AlignRight, tw.AlignRight, tw.AlignLeft}
+	detailsTable.headerColor = headerYellow
 
 	for _, r := range results {
 		status := "❌"
@@ -993,15 +1004,9 @@ func displaySummary(results []TestResult) {
 		}
 	}
 
-	highlightsTable := tablewriter.NewWriter(os.Stdout)
-	highlightsTable.SetHeader([]string{"Category", "Test", "Value"})
-	configureTable(highlightsTable, 3)
-	highlightsTable.SetColumnAlignment([]int{tablewriter.ALIGN_LEFT, tablewriter.ALIGN_LEFT, tablewriter.ALIGN_RIGHT})
-	highlightsTable.SetHeaderColor(
-		tablewriter.Colors{tablewriter.Bold, tablewriter.FgMagentaColor},
-		tablewriter.Colors{tablewriter.Bold, tablewriter.FgMagentaColor},
-		tablewriter.Colors{tablewriter.Bold, tablewriter.FgMagentaColor},
-	)
+	highlightsTable := newReportTable("Category", "Test", "Value")
+	highlightsTable.aligns = []tw.Align{tw.AlignLeft, tw.AlignLeft, tw.AlignRight}
+	highlightsTable.headerColor = headerMagenta
 
 	if maxIOPS.TotalIOPS > 0 {
 		testName := maxIOPS.TestName
