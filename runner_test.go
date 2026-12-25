@@ -354,3 +354,21 @@ func TestRunTestNameWithSlash(t *testing.T) {
 	}
 	assertEmptyDir(t, tmpDir)
 }
+
+// A run that produced no job section must say why it failed instead of
+// being reported as FAILED without any error.
+func TestRunTestNoJobs(t *testing.T) {
+	empty := filepath.Join(t.TempDir(), "empty.json")
+	if err := os.WriteFile(empty, []byte(`{"fio version": "fio-3.38", "jobs": []}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fakeFio(t, empty, 0)
+
+	r := runTest(FioTest{Name: "rw"})
+	if r.Status != "FAILED" {
+		t.Fatalf("status = %q", r.Status)
+	}
+	if r.Error == nil || !strings.Contains(r.Error.Error(), "no jobs") {
+		t.Errorf("error = %v, want a 'no jobs' error", r.Error)
+	}
+}

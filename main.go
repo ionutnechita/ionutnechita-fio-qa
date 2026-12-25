@@ -253,6 +253,10 @@ func runTest(test FioTest) TestResult {
 	}
 
 	// Extract metrics
+	if len(fioOutput.Jobs) == 0 {
+		result.Error = fmt.Errorf("fio output contains no jobs")
+		return result
+	}
 	applyFioOutput(&result, fioOutput)
 
 	return result
