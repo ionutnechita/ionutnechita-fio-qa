@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/olekukonko/tablewriter/pkg/twwidth"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files under testdata/")
@@ -16,7 +18,7 @@ var update = flag.Bool("update", false, "rewrite the golden files under testdata
 // table library otherwise picks it from the locale and terminal, and under a
 // CJK locale the golden files would no longer match.
 func TestMain(m *testing.M) {
-	os.Setenv("RUNEWIDTH_EASTASIAN", "0")
+	twwidth.SetEastAsian(false)
 	os.Exit(m.Run())
 }
 
