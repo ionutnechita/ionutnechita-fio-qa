@@ -8,6 +8,11 @@ import (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+// run does the work of main and returns the exit status.
+func run() int {
 	fmt.Println("=== FIO Disk Performance Testing Tool ===")
 	fmt.Println()
 
@@ -15,14 +20,14 @@ func main() {
 	if !checkFioInstalled() {
 		fmt.Println("Error: fio is not installed or not in PATH")
 		fmt.Println("Please install fio before running this tool")
-		os.Exit(1)
+		return 1
 	}
 
 	// Load test cases
 	testCases, err := loadTestCases("fio-testcases.json")
 	if err != nil {
 		fmt.Printf("Error loading test cases: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
 
 	fmt.Printf("Loaded %d test cases\n", len(testCases.Tests))
@@ -54,4 +59,13 @@ func main() {
 	} else {
 		fmt.Printf("\nResults saved to: %s\n", filename)
 	}
+
+	// A failed test fails the run, so the tool can gate a CI job. The
+	// status is set only here, after the report and the results file.
+	for _, r := range results {
+		if r.Status != "PASSED" {
+			return 1
+		}
+	}
+	return 0
 }

@@ -1,0 +1,133 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// runWithFakeFio runs the whole tool in an empty directory with two test
+// cases, "good" and "bad", and a fio stand-in that fails the test cases
+// named in failing. It returns the exit status and what was printed.
+func runWithFakeFio(t *testing.T, failing string) (status int, output string) {
+	t.Helper()
+	dir := t.TempDir()
+	fixture, err := filepath.Abs(filepath.Join("testdata", "fio-randrw.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	script := filepath.Join(dir, "fio")
+	body := fmt.Sprintf(`#!/bin/sh
+for arg in "$@"; do
+	case "$arg" in
+	--output=*) out="${arg#--output=}" ;;
+	--name=*) name="${arg#--name=}" ;;
+	esac
+done
+if [ -n "$name" ]; then
+	case " %[2]s " in
+	*" $name "*) echo "fake fio: $name failed"; exit 1 ;;
+	esac
+fi
+if [ -n "$out" ]; then
+	cat %[1]q > "$out"
+fi
+exit 0
+`, fixture, failing)
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := fioBinary
+	fioBinary = script
+	t.Cleanup(func() { fioBinary = old })
+
+	work := filepath.Join(dir, "work")
+	tmp := filepath.Join(dir, "tmp")
+	for _, d := range []string{work, tmp} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("TMPDIR", tmp)
+	cases := `{"tests": [{"name": "good", "description": "Good"}, {"name": "bad", "description": "Bad"}]}`
+	if err := os.WriteFile(filepath.Join(work, "fio-testcases.json"), []byte(cases), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(work)
+
+	// run prints its report on standard output; collect it in a file.
+	outFile, err := os.Create(filepath.Join(dir, "stdout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = outFile
+	status = run()
+	os.Stdout = stdout
+	outFile.Close()
+
+	printed, err := os.ReadFile(outFile.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status, string(printed)
+}
+
+func savedResults(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob("test_results-*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func TestRunExitsZeroWhenAllTestsPass(t *testing.T) {
+	status, output := runWithFakeFio(t, "")
+	if status != 0 {
+		t.Errorf("exit status = %d, want 0\n%s", status, output)
+	}
+	if len(savedResults(t)) != 1 {
+		t.Errorf("results files = %v, want one", savedResults(t))
+	}
+}
+
+func TestRunExitsOneWhenATestFails(t *testing.T) {
+	status, output := runWithFakeFio(t, "bad")
+	if status != 1 {
+		t.Errorf("exit status = %d, want 1", status)
+	}
+	// The failure does not cut the run short: the other test ran, the
+	// summary was printed and the results were saved.
+	for _, want := range []string{"[2/2] Running test: Bad", "fake fio: bad failed", "Results saved to: test_results-"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("output does not contain %q:\n%s", want, output)
+		}
+	}
+	if len(savedResults(t)) != 1 {
+		t.Errorf("results files = %v, want one", savedResults(t))
+	}
+}
+
+func TestRunExitsOneWithoutTestCases(t *testing.T) {
+	work := t.TempDir()
+	t.Chdir(work)
+	stdout := os.Stdout
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devNull.Close()
+	old := fioBinary
+	fioBinary = "true"
+	os.Stdout = devNull
+	status := run()
+	os.Stdout = stdout
+	fioBinary = old
+	if status != 1 {
+		t.Errorf("exit status = %d, want 1", status)
+	}
+}

@@ -38,8 +38,16 @@ The tool will:
 5. Save complete results to `test_results-<timestamp>.json`
 
 A test whose fio run fails is reported as failed, with fio's output, and the
-remaining tests still run. The exit status is non-zero only when fio is
-missing or the test cases cannot be loaded.
+remaining tests still run.
+
+### Exit status
+
+| Status | Meaning |
+|---|---|
+| 0 | Every test passed. |
+| 1 | At least one test failed (the full report is still printed and the results file written), or the tool could not start: fio is missing or the test cases cannot be loaded. |
+
+This makes `fio-qa` usable as a CI gate: `./fio-qa || exit 1`.
 
 ## Test Cases
 
