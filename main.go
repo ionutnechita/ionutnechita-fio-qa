@@ -502,6 +502,16 @@ func displayTestResult(w io.Writer, result TestResult) {
 	}
 }
 
+// truncateName shortens name to at most max characters without splitting a
+// multi-byte character.
+func truncateName(name string, max int) string {
+	runes := []rune(name)
+	if len(runes) <= max {
+		return name
+	}
+	return string(runes[:max])
+}
+
 func parseFloat(s string) float64 {
 	f, _ := strconv.ParseFloat(s, 64)
 	return f
@@ -1071,10 +1081,7 @@ func displaySummary(w io.Writer, results []TestResult) {
 	highlightsTable.headerColor = headerMagenta
 
 	if maxIOPS.TotalIOPS > 0 {
-		testName := maxIOPS.TestName
-		if len(testName) > 32 {
-			testName = testName[:32]
-		}
+		testName := truncateName(maxIOPS.TestName, 32)
 		highlightsTable.Append([]string{
 			"Highest IOPS",
 			testName,
@@ -1083,10 +1090,7 @@ func displaySummary(w io.Writer, results []TestResult) {
 	}
 
 	if maxBW.TotalBWMBps > 0 {
-		testName := maxBW.TestName
-		if len(testName) > 32 {
-			testName = testName[:32]
-		}
+		testName := truncateName(maxBW.TestName, 32)
 		highlightsTable.Append([]string{
 			"Highest Bandwidth",
 			testName,
@@ -1095,10 +1099,7 @@ func displaySummary(w io.Writer, results []TestResult) {
 	}
 
 	if minLatency.AvgLatencyUs < 999999999 {
-		testName := minLatency.TestName
-		if len(testName) > 32 {
-			testName = testName[:32]
-		}
+		testName := truncateName(minLatency.TestName, 32)
 		highlightsTable.Append([]string{
 			"Lowest Latency",
 			testName,

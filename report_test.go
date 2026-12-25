@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestDisplayTestResultGolden(t *testing.T) {
@@ -72,5 +73,41 @@ func TestGetPercentile(t *testing.T) {
 	}
 	if got := getPercentile(nil, "50.000000"); got != 0 {
 		t.Errorf("nil map: got %v, want 0", got)
+	}
+}
+
+func TestTruncateName(t *testing.T) {
+	cases := []struct {
+		name string
+		max  int
+		want string
+	}{
+		{"short", 32, "short"},
+		{strings.Repeat("a", 32), 32, strings.Repeat("a", 32)},
+		{strings.Repeat("a", 40), 32, strings.Repeat("a", 32)},
+		{strings.Repeat("é", 40), 32, strings.Repeat("é", 32)},
+		{"", 32, ""},
+	}
+	for _, c := range cases {
+		if got := truncateName(c.name, c.max); got != c.want {
+			t.Errorf("truncateName(%q, %d) = %q, want %q", c.name, c.max, got, c.want)
+		}
+	}
+}
+
+// A long test name with multi-byte characters used to be cut in the middle
+// of a character, printing invalid UTF-8 in the highlights table.
+func TestDisplaySummaryLongNonASCIIName(t *testing.T) {
+	results := []TestResult{{
+		TestName:     strings.Repeat("a", 31) + "é_latență",
+		Status:       "PASSED",
+		TotalIOPS:    1000,
+		TotalBWMBps:  4,
+		AvgLatencyUs: 100,
+	}}
+	var buf bytes.Buffer
+	displaySummary(&buf, results)
+	if !utf8.Valid(buf.Bytes()) {
+		t.Error("summary contains invalid UTF-8")
 	}
 }
