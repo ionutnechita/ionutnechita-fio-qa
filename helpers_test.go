@@ -12,6 +12,14 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden files under testdata/")
 
+// TestMain pins the width of ambiguous-width characters (such as μ). The
+// table library otherwise picks it from the locale and terminal, and under a
+// CJK locale the golden files would no longer match.
+func TestMain(m *testing.M) {
+	os.Setenv("RUNEWIDTH_EASTASIAN", "0")
+	os.Exit(m.Run())
+}
+
 // checkGolden compares got with testdata/<name>, or rewrites the file when
 // the tests run with -update.
 func checkGolden(t *testing.T, name string, got []byte) {
