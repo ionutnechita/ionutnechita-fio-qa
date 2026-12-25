@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -167,12 +168,12 @@ func main() {
 		results = append(results, result)
 
 		// Display individual test result
-		displayTestResult(result)
+		displayTestResult(os.Stdout, result)
 		fmt.Println()
 	}
 
 	// Display summary of all tests
-	displaySummary(results)
+	displaySummary(os.Stdout, results)
 
 	// Save results to JSON file with timestamp
 	timestamp := time.Now().Format("2006-01-02-150405")
@@ -241,40 +242,47 @@ func runTest(test FioTest) TestResult {
 	}
 
 	// Extract metrics
-	if len(fioOutput.Jobs) > 0 {
-		job := fioOutput.Jobs[0]
-
-		result.ReadIOPS = job.Read.IOPS
-		result.WriteIOPS = job.Write.IOPS
-		result.TotalIOPS = result.ReadIOPS + result.WriteIOPS
-
-		result.ReadBWMBps = float64(job.Read.BWBytes) / 1024 / 1024
-		result.WriteBWMBps = float64(job.Write.BWBytes) / 1024 / 1024
-		result.TotalBWMBps = result.ReadBWMBps + result.WriteBWMBps
-
-		// Convert latency from ns to us
-		result.ReadLatencyUs = job.Read.LatNs.Mean / 1000
-		result.WriteLatencyUs = job.Write.LatNs.Mean / 1000
-
-		if result.ReadIOPS > 0 && result.WriteIOPS > 0 {
-			result.AvgLatencyUs = (result.ReadLatencyUs + result.WriteLatencyUs) / 2
-		} else if result.ReadIOPS > 0 {
-			result.AvgLatencyUs = result.ReadLatencyUs
-		} else {
-			result.AvgLatencyUs = result.WriteLatencyUs
-		}
-
-		// Store full job result and disk util
-		result.FioJob = &job
-		result.DiskUtil = fioOutput.DiskUtil
-
-		result.Status = "PASSED"
-	}
+	applyFioOutput(&result, fioOutput)
 
 	// Clean up temp file
 	os.Remove(tmpFile)
 
 	return result
+}
+
+// applyFioOutput fills result with the metrics of the first job in fioOutput
+// and marks it as passed. A result without jobs is left untouched.
+func applyFioOutput(result *TestResult, fioOutput *FioOutput) {
+	if len(fioOutput.Jobs) == 0 {
+		return
+	}
+	job := fioOutput.Jobs[0]
+
+	result.ReadIOPS = job.Read.IOPS
+	result.WriteIOPS = job.Write.IOPS
+	result.TotalIOPS = result.ReadIOPS + result.WriteIOPS
+
+	result.ReadBWMBps = float64(job.Read.BWBytes) / 1024 / 1024
+	result.WriteBWMBps = float64(job.Write.BWBytes) / 1024 / 1024
+	result.TotalBWMBps = result.ReadBWMBps + result.WriteBWMBps
+
+	// Convert latency from ns to us
+	result.ReadLatencyUs = job.Read.LatNs.Mean / 1000
+	result.WriteLatencyUs = job.Write.LatNs.Mean / 1000
+
+	if result.ReadIOPS > 0 && result.WriteIOPS > 0 {
+		result.AvgLatencyUs = (result.ReadLatencyUs + result.WriteLatencyUs) / 2
+	} else if result.ReadIOPS > 0 {
+		result.AvgLatencyUs = result.ReadLatencyUs
+	} else {
+		result.AvgLatencyUs = result.WriteLatencyUs
+	}
+
+	// Store full job result and disk util
+	result.FioJob = &job
+	result.DiskUtil = fioOutput.DiskUtil
+
+	result.Status = "PASSED"
 }
 
 func buildFioCommand(test FioTest) []string {
@@ -318,7 +326,8 @@ func parseFioOutput(filename string) (*FioOutput, error) {
 	return &fioOutput, nil
 }
 
-func displayTestResult(result TestResult) {
+// displayTestResult writes the detailed report tables for one test to w.
+func displayTestResult(w io.Writer, result TestResult) {
 	if result.Status == "FAILED" {
 		table := newReportTable("Metric", "Value")
 		table.aligns = []tw.Align{tw.AlignLeft, tw.AlignLeft}
@@ -326,25 +335,25 @@ func displayTestResult(result TestResult) {
 		if result.Error != nil {
 			table.Append([]string{"Error", result.Error.Error()})
 		}
-		table.Render()
+		table.Render(w)
 		return
 	}
 
 	job := result.FioJob
 
 	// Test Info
-	fmt.Println("Test Information")
+	fmt.Fprintln(w, "Test Information")
 	infoTable := newReportTable("Metric", "Value")
 	infoTable.aligns = []tw.Align{tw.AlignLeft, tw.AlignLeft}
 	infoTable.Append([]string{"Status", "✅ PASSED"})
 	infoTable.Append([]string{"Test Name", result.TestName})
 	infoTable.Append([]string{"Description", result.Description})
 	infoTable.Append([]string{"Duration", result.Duration.Round(time.Second).String()})
-	infoTable.Render()
-	fmt.Println()
+	infoTable.Render(w)
+	fmt.Fprintln(w)
 
 	// IOPS Statistics
-	fmt.Println("IOPS Statistics")
+	fmt.Fprintln(w, "IOPS Statistics")
 	iopsTable := newReportTable("", "Read", "Write", "Total")
 	iopsTable.Append([]string{"IOPS", fmt.Sprintf("%.0f", result.ReadIOPS), fmt.Sprintf("%.0f", result.WriteIOPS), fmt.Sprintf("%.0f", result.TotalIOPS)})
 	if job != nil {
@@ -353,11 +362,11 @@ func displayTestResult(result TestResult) {
 		iopsTable.Append([]string{"IOPS Avg", fmt.Sprintf("%.0f", job.Read.IOPSMean), fmt.Sprintf("%.0f", job.Write.IOPSMean), "-"})
 		iopsTable.Append([]string{"IOPS StdDev", fmt.Sprintf("%.0f", job.Read.IOPSStddev), fmt.Sprintf("%.0f", job.Write.IOPSStddev), "-"})
 	}
-	iopsTable.Render()
-	fmt.Println()
+	iopsTable.Render(w)
+	fmt.Fprintln(w)
 
 	// Bandwidth Statistics
-	fmt.Println("Bandwidth Statistics")
+	fmt.Fprintln(w, "Bandwidth Statistics")
 	bwTable := newReportTable("", "Read (MB/s)", "Write (MB/s)", "Total (MB/s)")
 	bwTable.Append([]string{"Bandwidth", fmt.Sprintf("%.2f", result.ReadBWMBps), fmt.Sprintf("%.2f", result.WriteBWMBps), fmt.Sprintf("%.2f", result.TotalBWMBps)})
 	if job != nil {
@@ -365,11 +374,11 @@ func displayTestResult(result TestResult) {
 		bwTable.Append([]string{"BW Max", fmt.Sprintf("%.2f", job.Read.BWMax/1024), fmt.Sprintf("%.2f", job.Write.BWMax/1024), "-"})
 		bwTable.Append([]string{"BW Avg", fmt.Sprintf("%.2f", job.Read.BWMean/1024), fmt.Sprintf("%.2f", job.Write.BWMean/1024), "-"})
 	}
-	bwTable.Render()
-	fmt.Println()
+	bwTable.Render(w)
+	fmt.Fprintln(w)
 
 	// Latency Statistics
-	fmt.Println("Latency Statistics (microseconds)")
+	fmt.Fprintln(w, "Latency Statistics (microseconds)")
 	latTable := newReportTable("", "Read", "Write")
 	if job != nil {
 		latTable.Append([]string{"Submission Lat (slat) Min", fmt.Sprintf("%.2f", job.Read.Slat.Min/1000), fmt.Sprintf("%.2f", job.Write.Slat.Min/1000)})
@@ -387,12 +396,12 @@ func displayTestResult(result TestResult) {
 		latTable.Append([]string{"Total Lat Avg", fmt.Sprintf("%.2f", job.Read.LatNs.Mean/1000), fmt.Sprintf("%.2f", job.Write.LatNs.Mean/1000)})
 		latTable.Append([]string{"Total Lat StdDev", fmt.Sprintf("%.2f", job.Read.LatNs.Stddev/1000), fmt.Sprintf("%.2f", job.Write.LatNs.Stddev/1000)})
 	}
-	latTable.Render()
-	fmt.Println()
+	latTable.Render(w)
+	fmt.Fprintln(w)
 
 	// Completion Latency Percentiles
 	if job != nil && len(job.Read.Clat.Percentile) > 0 {
-		fmt.Println("Completion Latency Percentiles (microseconds) - Read")
+		fmt.Fprintln(w, "Completion Latency Percentiles (microseconds) - Read")
 		percTable := newReportTable("Percentile", "Latency (μs)")
 
 		// Sort and display key percentiles
@@ -404,13 +413,13 @@ func displayTestResult(result TestResult) {
 				percTable.Append([]string{fmt.Sprintf("p%.2f", parseFloat(p)), fmt.Sprintf("%.2f", val/1000)})
 			}
 		}
-		percTable.Render()
-		fmt.Println()
+		percTable.Render(w)
+		fmt.Fprintln(w)
 	}
 
 	// CPU Usage
 	if job != nil {
-		fmt.Println("CPU Usage")
+		fmt.Fprintln(w, "CPU Usage")
 		cpuTable := newReportTable("Metric", "Value")
 		cpuTable.aligns = []tw.Align{tw.AlignLeft, tw.AlignRight}
 		cpuTable.Append([]string{"User CPU", fmt.Sprintf("%.2f%%", job.UsrCPU)})
@@ -418,13 +427,13 @@ func displayTestResult(result TestResult) {
 		cpuTable.Append([]string{"Context Switches", fmt.Sprintf("%d", job.Ctx)})
 		cpuTable.Append([]string{"Major Faults", fmt.Sprintf("%d", job.MajF)})
 		cpuTable.Append([]string{"Minor Faults", fmt.Sprintf("%d", job.MinF)})
-		cpuTable.Render()
-		fmt.Println()
+		cpuTable.Render(w)
+		fmt.Fprintln(w)
 	}
 
 	// Disk Utilization
 	if len(result.DiskUtil) > 0 {
-		fmt.Println("Disk Utilization")
+		fmt.Fprintln(w, "Disk Utilization")
 		diskTable := newReportTable("Device", "Rd IOPS", "Wr IOPS", "Rd Sectors", "Wr Sectors", "Util%")
 		diskTable.aligns = []tw.Align{tw.AlignLeft, tw.AlignRight, tw.AlignRight, tw.AlignRight, tw.AlignRight, tw.AlignRight}
 		for _, disk := range result.DiskUtil {
@@ -437,8 +446,8 @@ func displayTestResult(result TestResult) {
 				fmt.Sprintf("%.2f%%", disk.Util),
 			})
 		}
-		diskTable.Render()
-		fmt.Println()
+		diskTable.Render(w)
+		fmt.Fprintln(w)
 	}
 }
 
@@ -503,7 +512,8 @@ func (t *reportTable) Append(row []string) {
 	t.rows = append(t.rows, row)
 }
 
-func (t *reportTable) Render() {
+// Render writes the table to w.
+func (t *reportTable) Render(w io.Writer) {
 	// Column width is the widest cell, but never below the minimum.
 	widths := tw.NewMapper[int, int]()
 	for col, header := range t.headers {
@@ -527,7 +537,7 @@ func (t *reportTable) Render() {
 		}
 	}
 
-	table := tablewriter.NewTable(os.Stdout,
+	table := tablewriter.NewTable(w,
 		tablewriter.WithRendition(tw.Rendition{
 			Symbols:  tw.NewSymbols(tw.StyleLight),
 			Settings: tw.Settings{Separators: tw.Separators{BetweenRows: tw.On}},
@@ -915,12 +925,13 @@ func saveResultsToJSON(results []TestResult, filename string) error {
 	return nil
 }
 
-func displaySummary(results []TestResult) {
-	fmt.Println()
-	fmt.Println(strings.Repeat("=", 80))
-	fmt.Println("=== OVERALL SUMMARY ===")
-	fmt.Println(strings.Repeat("=", 80))
-	fmt.Println()
+// displaySummary writes the overall summary of all tests to w.
+func displaySummary(w io.Writer, results []TestResult) {
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, strings.Repeat("=", 80))
+	fmt.Fprintln(w, "=== OVERALL SUMMARY ===")
+	fmt.Fprintln(w, strings.Repeat("=", 80))
+	fmt.Fprintln(w)
 
 	// Summary statistics
 	passed := 0
@@ -944,9 +955,9 @@ func displaySummary(results []TestResult) {
 	statsTable.Append([]string{"Passed", strconv.Itoa(passed)})
 	statsTable.Append([]string{"Failed", strconv.Itoa(failed)})
 	statsTable.Append([]string{"Total Duration", totalDuration.String()})
-	statsTable.Render()
+	statsTable.Render(w)
 
-	fmt.Println()
+	fmt.Fprintln(w)
 
 	// Detailed results table
 	detailsTable := newReportTable("Test Name", "Status", "IOPS", "BW (MB/s)", "Lat (μs)", "Duration")
@@ -979,11 +990,11 @@ func displaySummary(results []TestResult) {
 		})
 	}
 
-	detailsTable.Render()
+	detailsTable.Render(w)
 
 	// Performance summary
-	fmt.Println()
-	fmt.Println("=== Performance Highlights ===")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "=== Performance Highlights ===")
 
 	var maxIOPS, maxBW, minLatency TestResult
 	maxIOPS.TotalIOPS = 0
@@ -1044,10 +1055,10 @@ func displaySummary(results []TestResult) {
 		})
 	}
 
-	highlightsTable.Render()
+	highlightsTable.Render(w)
 
-	fmt.Println()
-	fmt.Println(strings.Repeat("=", 80))
-	fmt.Println("Testing completed!")
-	fmt.Println(strings.Repeat("=", 80))
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, strings.Repeat("=", 80))
+	fmt.Fprintln(w, "Testing completed!")
+	fmt.Fprintln(w, strings.Repeat("=", 80))
 }
