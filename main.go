@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -329,13 +330,29 @@ func parseFioOutput(filename string) (*FioOutput, error) {
 		return nil, err
 	}
 
+	// Decode only the first JSON value, so text after the document is
+	// ignored as well.
 	var fioOutput FioOutput
-	err = json.Unmarshal(data, &fioOutput)
+	err = json.NewDecoder(bytes.NewReader(skipToJSON(data))).Decode(&fioOutput)
 	if err != nil {
 		return nil, err
 	}
 
 	return &fioOutput, nil
+}
+
+// skipToJSON drops any lines that precede the JSON document. With --output
+// fio writes its informational messages (for example "note: both iodepth >= 1
+// and synchronous I/O engine are selected, queue depth will be capped at 1")
+// to the same file, ahead of the JSON.
+func skipToJSON(data []byte) []byte {
+	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+		return data
+	}
+	if i := bytes.Index(data, []byte("\n{")); i >= 0 {
+		return data[i+1:]
+	}
+	return data
 }
 
 // displayTestResult writes the detailed report tables for one test to w.

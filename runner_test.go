@@ -372,3 +372,50 @@ func TestRunTestNoJobs(t *testing.T) {
 		t.Errorf("error = %v, want a 'no jobs' error", r.Error)
 	}
 }
+
+// fio prints notes and warnings into the --output file before the JSON
+// document; they must not make the run unparsable.
+func TestParseFioOutputSkipsLeadingMessages(t *testing.T) {
+	fixture, err := os.ReadFile(filepath.Join("testdata", "fio-randrw.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	preamble := "note: both iodepth >= 1 and synchronous I/O engine are selected, queue depth will be capped at 1\n" +
+		"fio: this platform does not support process shared mutexes {falling back}\n"
+	path := filepath.Join(t.TempDir(), "out.json")
+	if err := os.WriteFile(path, append([]byte(preamble), fixture...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := parseFioOutput(path)
+	if err != nil {
+		t.Fatalf("parseFioOutput: %v", err)
+	}
+	if len(out.Jobs) != 1 || out.Jobs[0].Read.IOPS != 122880 {
+		t.Errorf("jobs = %+v", out.Jobs)
+	}
+}
+
+func TestParseFioOutputIgnoresTrailingText(t *testing.T) {
+	fixture, err := os.ReadFile(filepath.Join("testdata", "fio-randrw.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "out.json")
+	if err := os.WriteFile(path, append(fixture, []byte("\nfio: terminating on signal 2\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseFioOutput(path); err != nil {
+		t.Fatalf("parseFioOutput: %v", err)
+	}
+}
+
+func TestParseFioOutputOnlyMessages(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "out.json")
+	if err := os.WriteFile(path, []byte("fio: failed to open file\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseFioOutput(path); err == nil {
+		t.Error("expected an error for output without a JSON document")
+	}
+}
