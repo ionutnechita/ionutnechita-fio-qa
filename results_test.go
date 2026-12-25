@@ -1,0 +1,120 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func saveAndLoad(t *testing.T, results []TestResult) (JSONResults, []byte) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "results.json")
+	if err := saveResultsToJSON(results, path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded JSONResults
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("saved file is not valid JSON: %v", err)
+	}
+	return decoded, data
+}
+
+// The saved file format is consumed by other tools; the golden file pins the
+// field names, units and layout.
+func TestSaveResultsToJSONGolden(t *testing.T) {
+	_, data := saveAndLoad(t, sampleResults(t))
+	checkGolden(t, "results.golden.json", data)
+}
+
+func TestSaveResultsToJSON(t *testing.T) {
+	got, _ := saveAndLoad(t, sampleResults(t))
+
+	wantSummary := JSONSummary{TotalTests: 3, Passed: 2, Failed: 1, TotalDuration: "21.9s"}
+	if got.Summary != wantSummary {
+		t.Errorf("summary = %+v, want %+v", got.Summary, wantSummary)
+	}
+	if len(got.TestResults) != 3 {
+		t.Fatalf("got %d test results, want 3", len(got.TestResults))
+	}
+
+	rw := got.TestResults[0]
+	if rw.Status != "PASSED" || rw.Duration != "11s" {
+		t.Errorf("status/duration = %q/%q", rw.Status, rw.Duration)
+	}
+	checks := []struct {
+		name      string
+		got, want float64
+	}{
+		{"iops", rw.IOPS, 245657.5},
+		{"iops_stats.total", rw.IOPSStats.Total, 245657.5},
+		{"iops_stats.read.max", rw.IOPSStats.Read.Max, 128000},
+		{"iops_stats.write.stddev", rw.IOPSStats.Write.StdDev, 652.9375},
+		// fio reports bw_min/max/mean in KiB/s; the file stores MiB/s.
+		{"bandwidth_stats.read.bandwidth_mbps", rw.BandwidthStats.Read.BandwidthMBps, 480},
+		{"bandwidth_stats.read.min_mbps", rw.BandwidthStats.Read.Min, 460},
+		{"bandwidth_stats.read.max_mbps", rw.BandwidthStats.Read.Max, 500},
+		{"bandwidth_stats.read.avg_mbps", rw.BandwidthStats.Read.Avg, 480.25},
+		// fio reports latencies in ns; the file stores microseconds.
+		{"read slat min", rw.LatencyStats.Read.SubmissionLat.Min, 2.585},
+		{"read clat max", rw.LatencyStats.Read.CompletionLat.Max, 13532.157},
+		{"write total lat avg", rw.LatencyStats.Write.TotalLat.Avg, 4176.4125},
+		{"p1", rw.Percentiles.P1, 3883.008},
+		{"p50", rw.Percentiles.P50, 4423.68},
+		{"p99.5", rw.Percentiles.P99_5, 8224.768},
+		{"p99.99", rw.Percentiles.P99_99, 10420.224},
+		{"user cpu", rw.CPUUsage.UserCPU, 3.9325},
+	}
+	for _, c := range checks {
+		if !almostEqual(c.got, c.want) {
+			t.Errorf("%s = %v, want %v", c.name, c.got, c.want)
+		}
+	}
+	if rw.CPUUsage.ContextSwitches != 413843 || rw.CPUUsage.MinorFaults != 4141 {
+		t.Errorf("cpu usage = %+v", rw.CPUUsage)
+	}
+	if len(rw.DiskUtil) != 1 || rw.DiskUtil[0].Device != "nvme0n1" || rw.DiskUtil[0].ReadIOs != 1220864 {
+		t.Errorf("disk utilization = %+v", rw.DiskUtil)
+	}
+
+	failed := got.TestResults[2]
+	if failed.Status != "FAILED" || failed.Error == "" || failed.IOPS != 0 || failed.DiskUtil != nil {
+		t.Errorf("failed result = %+v", failed)
+	}
+
+	h := got.PerformanceHighlights
+	if h.HighestIOPS.TestName != "iops_and_bw_for_rand_reads_and_writes" || !almostEqual(h.HighestIOPS.Value, 245657.5) || h.HighestIOPS.Unit != "iops" {
+		t.Errorf("highest_iops = %+v", h.HighestIOPS)
+	}
+	if h.HighestBandwidth.TestName != "iops_and_bw_for_rand_reads_and_writes" || h.HighestBandwidth.Unit != "MB/s" {
+		t.Errorf("highest_bandwidth = %+v", h.HighestBandwidth)
+	}
+	if h.LowestLatency.TestName != "latency_for_random_reads" || !almostEqual(h.LowestLatency.Value, 61.37125) || h.LowestLatency.Unit != "μs" {
+		t.Errorf("lowest_latency = %+v", h.LowestLatency)
+	}
+}
+
+// Failed tests never win a highlight, whatever numbers they carry.
+func TestSaveResultsToJSONHighlightsIgnoreFailedTests(t *testing.T) {
+	results := []TestResult{
+		{TestName: "ok", Status: "PASSED", TotalIOPS: 100, TotalBWMBps: 10, AvgLatencyUs: 500, Duration: time.Second},
+		{TestName: "broken", Status: "FAILED", TotalIOPS: 9999, TotalBWMBps: 999, AvgLatencyUs: 1, Duration: time.Second},
+	}
+	got, _ := saveAndLoad(t, results)
+	h := got.PerformanceHighlights
+	if h.HighestIOPS.TestName != "ok" || h.HighestBandwidth.TestName != "ok" || h.LowestLatency.TestName != "ok" {
+		t.Errorf("highlights = %+v", h)
+	}
+}
+
+func TestSaveResultsToJSONUnwritablePath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "no-such-dir", "results.json")
+	if err := saveResultsToJSON(sampleResults(t), path); err == nil {
+		t.Error("expected an error for a path in a missing directory")
+	}
+}

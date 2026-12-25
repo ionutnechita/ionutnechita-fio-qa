@@ -1,0 +1,256 @@
+package main
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func almostEqual(a, b float64) bool {
+	return math.Abs(a-b) <= 1e-9*math.Max(1, math.Max(math.Abs(a), math.Abs(b)))
+}
+
+func TestParseFioOutput(t *testing.T) {
+	out, err := parseFioOutput(filepath.Join("testdata", "fio-randrw.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.FioVersion != "fio-3.38" {
+		t.Errorf("FioVersion = %q", out.FioVersion)
+	}
+	if len(out.Jobs) != 1 {
+		t.Fatalf("got %d jobs, want 1", len(out.Jobs))
+	}
+	job := out.Jobs[0]
+	if job.JobName != "iops_and_bw_for_rand_reads_and_writes" {
+		t.Errorf("JobName = %q", job.JobName)
+	}
+
+	floats := []struct {
+		name      string
+		got, want float64
+	}{
+		{"read iops", job.Read.IOPS, 122880},
+		{"read bw_bytes", job.Read.BWBytes, 503316480},
+		{"read bw_min", job.Read.BWMin, 471040},
+		{"read bw_max", job.Read.BWMax, 512000},
+		{"read bw_mean", job.Read.BWMean, 491776},
+		{"read iops_min", job.Read.IOPSMin, 117760},
+		{"read iops_max", job.Read.IOPSMax, 128000},
+		{"read iops_mean", job.Read.IOPSMean, 122944},
+		{"read iops_stddev", job.Read.IOPSStddev, 640.125},
+		{"read slat mean", job.Read.Slat.Mean, 4884.688411},
+		{"read clat min", job.Read.Clat.Min, 83107},
+		{"read clat max", job.Read.Clat.Max, 13532157},
+		{"read clat p50", job.Read.Clat.Percentile["50.000000"], 4423680},
+		{"read clat p99.99", job.Read.Clat.Percentile["99.990000"], 10420224},
+		{"read lat mean", job.Read.LatNs.Mean, 4166135.188411},
+		{"write iops", job.Write.IOPS, 122777.5},
+		{"write bw_bytes", job.Write.BWBytes, 502896640},
+		{"write clat p99", job.Write.Clat.Percentile["99.000000"], 7962624},
+		{"write lat stddev", job.Write.LatNs.Stddev, 761301.25},
+		{"usr_cpu", job.UsrCPU, 3.9325},
+		{"sys_cpu", job.SysCPU, 19.3625},
+	}
+	for _, f := range floats {
+		if !almostEqual(f.got, f.want) {
+			t.Errorf("%s = %v, want %v", f.name, f.got, f.want)
+		}
+	}
+	if len(job.Read.Clat.Percentile) != 17 {
+		t.Errorf("got %d read percentiles, want 17", len(job.Read.Clat.Percentile))
+	}
+	if job.Ctx != 413843 || job.MajF != 0 || job.MinF != 4141 {
+		t.Errorf("ctx/majf/minf = %d/%d/%d", job.Ctx, job.MajF, job.MinF)
+	}
+
+	wantDisk := []FioDiskUtil{{
+		Name:         "nvme0n1",
+		ReadIOs:      1220864,
+		WriteIOs:     1219912,
+		ReadSectors:  9766912,
+		WriteSectors: 9759296,
+		WriteMerges:  14,
+		ReadTicks:    5048123,
+		WriteTicks:   5067330,
+		InQueue:      10115453,
+		Util:         99.1053,
+	}}
+	if !reflect.DeepEqual(out.DiskUtil, wantDisk) {
+		t.Errorf("DiskUtil = %+v, want %+v", out.DiskUtil, wantDisk)
+	}
+}
+
+func TestParseFioOutputErrors(t *testing.T) {
+	dir := t.TempDir()
+
+	if _, err := parseFioOutput(filepath.Join(dir, "missing.json")); err == nil {
+		t.Error("missing file: expected an error")
+	}
+
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"jobs": [`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseFioOutput(bad); err == nil {
+		t.Error("truncated JSON: expected an error")
+	}
+}
+
+func TestApplyFioOutputMixed(t *testing.T) {
+	r := fixtureResult(t, "rw", "mixed", "fio-randrw.json", 0)
+
+	if r.Status != "PASSED" {
+		t.Fatalf("Status = %q", r.Status)
+	}
+	checks := []struct {
+		name      string
+		got, want float64
+	}{
+		{"ReadIOPS", r.ReadIOPS, 122880},
+		{"WriteIOPS", r.WriteIOPS, 122777.5},
+		{"TotalIOPS", r.TotalIOPS, 245657.5},
+		// bw_bytes is bytes/s; the report uses MiB/s.
+		{"ReadBWMBps", r.ReadBWMBps, 480},
+		{"WriteBWMBps", r.WriteBWMBps, 502896640.0 / 1024 / 1024},
+		{"TotalBWMBps", r.TotalBWMBps, 480 + 502896640.0/1024/1024},
+		// lat_ns is nanoseconds; the report uses microseconds.
+		{"ReadLatencyUs", r.ReadLatencyUs, 4166.135188411},
+		{"WriteLatencyUs", r.WriteLatencyUs, 4176.4125},
+		{"AvgLatencyUs", r.AvgLatencyUs, (4166.135188411 + 4176.4125) / 2},
+	}
+	for _, c := range checks {
+		if !almostEqual(c.got, c.want) {
+			t.Errorf("%s = %v, want %v", c.name, c.got, c.want)
+		}
+	}
+	if r.FioJob == nil || r.FioJob.JobName != "iops_and_bw_for_rand_reads_and_writes" {
+		t.Errorf("FioJob = %+v", r.FioJob)
+	}
+	if len(r.DiskUtil) != 1 || r.DiskUtil[0].Name != "nvme0n1" {
+		t.Errorf("DiskUtil = %+v", r.DiskUtil)
+	}
+}
+
+// With only one direction active the average latency is that direction's
+// latency, not the mean with the idle direction's zero.
+func TestApplyFioOutputSingleDirection(t *testing.T) {
+	r := fixtureResult(t, "read", "read only", "fio-randread.json", 0)
+	if r.WriteIOPS != 0 || r.TotalIOPS != r.ReadIOPS {
+		t.Errorf("IOPS read/write/total = %v/%v/%v", r.ReadIOPS, r.WriteIOPS, r.TotalIOPS)
+	}
+	if !almostEqual(r.AvgLatencyUs, 61.37125) {
+		t.Errorf("read-only AvgLatencyUs = %v, want 61.37125", r.AvgLatencyUs)
+	}
+
+	writeOnly := &FioOutput{Jobs: []FioJobResult{{
+		Write: FioIO{IOPS: 2000, BWBytes: 8 * 1024 * 1024, LatNs: FioLatNs{Mean: 250000}},
+	}}}
+	var w TestResult
+	applyFioOutput(&w, writeOnly)
+	if !almostEqual(w.AvgLatencyUs, 250) || !almostEqual(w.TotalBWMBps, 8) || w.TotalIOPS != 2000 {
+		t.Errorf("write-only latency/bw/iops = %v/%v/%v", w.AvgLatencyUs, w.TotalBWMBps, w.TotalIOPS)
+	}
+}
+
+func TestBuildFioCommand(t *testing.T) {
+	test := FioTest{
+		Name:           "iops_and_bw_for_rand_reads",
+		Description:    "IOPS and Bandwidth for Random Reads",
+		Filename:       "iops_and_bw_for_rand_reads.log",
+		Size:           "1G",
+		Direct:         1,
+		RW:             "randread",
+		BS:             "4k",
+		IOEngine:       "libaio",
+		IODepth:        256,
+		NumJobs:        4,
+		TimeBased:      true,
+		GroupReporting: true,
+		Runtime:        10,
+		EtaNewline:     1,
+	}
+	want := []string{
+		"--filename=iops_and_bw_for_rand_reads.log",
+		"--size=1G",
+		"--direct=1",
+		"--rw=randread",
+		"--bs=4k",
+		"--ioengine=libaio",
+		"--iodepth=256",
+		"--numjobs=4",
+		"--name=iops_and_bw_for_rand_reads",
+		"--runtime=10",
+		"--eta-newline=1",
+		"--time_based",
+		"--group_reporting",
+	}
+	if got := buildFioCommand(test); !reflect.DeepEqual(got, want) {
+		t.Errorf("buildFioCommand:\n got %q\nwant %q", got, want)
+	}
+
+	test.TimeBased = false
+	test.GroupReporting = false
+	if got := buildFioCommand(test); !reflect.DeepEqual(got, want[:11]) {
+		t.Errorf("without boolean options:\n got %q\nwant %q", got, want[:11])
+	}
+}
+
+// The test cases shipped in the repository must stay loadable.
+func TestLoadTestCasesShipped(t *testing.T) {
+	cases, err := loadTestCases("fio-testcases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cases.Tests) != 8 {
+		t.Fatalf("got %d tests, want 8", len(cases.Tests))
+	}
+	want := FioTest{
+		Name:           "iops_and_bw_for_rand_reads",
+		Description:    "IOPS and Bandwidth for Random Reads",
+		Filename:       "iops_and_bw_for_rand_reads.log",
+		Size:           "1G",
+		Direct:         1,
+		RW:             "randread",
+		BS:             "4k",
+		IOEngine:       "libaio",
+		IODepth:        256,
+		NumJobs:        4,
+		TimeBased:      true,
+		GroupReporting: true,
+		Runtime:        10,
+		EtaNewline:     1,
+	}
+	if cases.Tests[0] != want {
+		t.Errorf("first test = %+v, want %+v", cases.Tests[0], want)
+	}
+
+	seen := map[string]bool{}
+	for _, test := range cases.Tests {
+		if test.Name == "" || test.RW == "" || test.Filename == "" {
+			t.Errorf("incomplete test case: %+v", test)
+		}
+		if seen[test.Name] {
+			t.Errorf("duplicate test name %q", test.Name)
+		}
+		seen[test.Name] = true
+	}
+}
+
+func TestLoadTestCasesErrors(t *testing.T) {
+	dir := t.TempDir()
+
+	if _, err := loadTestCases(filepath.Join(dir, "missing.json")); err == nil {
+		t.Error("missing file: expected an error")
+	}
+
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"tests": [{"name": 5}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadTestCases(bad); err == nil {
+		t.Error("wrong field type: expected an error")
+	}
+}
