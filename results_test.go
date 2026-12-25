@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -116,5 +117,35 @@ func TestSaveResultsToJSONUnwritablePath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "no-such-dir", "results.json")
 	if err := saveResultsToJSON(sampleResults(t), path); err == nil {
 		t.Error("expected an error for a path in a missing directory")
+	}
+}
+
+// When no test passed there are no highlights. All three must then be empty
+// and zero, like highest_iops and highest_bandwidth already were, instead of
+// lowest_latency carrying the internal "not found" value 999999999.
+func TestSaveResultsToJSONNoPassedTests(t *testing.T) {
+	results := []TestResult{
+		{TestName: "broken", Status: "FAILED", Duration: time.Second, Error: errors.New("fio command failed")},
+	}
+	got, _ := saveAndLoad(t, results)
+
+	if got.Summary.Passed != 0 || got.Summary.Failed != 1 {
+		t.Errorf("summary = %+v", got.Summary)
+	}
+	h := got.PerformanceHighlights
+	for name, hl := range map[string]JSONHighlight{
+		"highest_iops": h.HighestIOPS, "highest_bandwidth": h.HighestBandwidth, "lowest_latency": h.LowestLatency,
+	} {
+		if hl.TestName != "" || hl.Value != 0 {
+			t.Errorf("%s = %+v, want no test and value 0", name, hl)
+		}
+	}
+	if got.TestResults[0].Error != "fio command failed" {
+		t.Errorf("error = %q", got.TestResults[0].Error)
+	}
+
+	empty, _ := saveAndLoad(t, nil)
+	if empty.Summary.TotalTests != 0 || empty.PerformanceHighlights.LowestLatency.Value != 0 || len(empty.TestResults) != 0 {
+		t.Errorf("empty run = %+v", empty)
 	}
 }

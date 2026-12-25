@@ -188,6 +188,12 @@ func saveResultsToJSON(results []TestResult, filename string) error {
 		}
 	}
 
+	// Without a passed test there is no lowest latency; do not let the
+	// search sentinel leak into the file.
+	if minLatency.AvgLatencyUs == 999999999 {
+		minLatency.AvgLatencyUs = 0
+	}
+
 	// Build JSON structure
 	jsonResults := JSONResults{
 		Summary: JSONSummary{
