@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -253,4 +255,102 @@ func TestLoadTestCasesErrors(t *testing.T) {
 	if _, err := loadTestCases(bad); err == nil {
 		t.Error("wrong field type: expected an error")
 	}
+}
+
+// fakeFio replaces the fio binary with a shell script that copies the given
+// fixture to the --output file and exits with exitCode. It also points
+// TMPDIR at an empty directory, which is returned so tests can check what
+// runTest leaves behind.
+func fakeFio(t *testing.T, fixture string, exitCode int) (tmpDir string) {
+	t.Helper()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "fio")
+	body := fmt.Sprintf(`#!/bin/sh
+for arg in "$@"; do
+	case "$arg" in
+	--output=*) out="${arg#--output=}" ;;
+	esac
+done
+echo "fake fio: $*"
+if [ -n %[1]q ] && [ -n "$out" ]; then
+	cat %[1]q > "$out"
+fi
+exit %[2]d
+`, fixture, exitCode)
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	old := fioBinary
+	fioBinary = script
+	t.Cleanup(func() { fioBinary = old })
+
+	tmpDir = filepath.Join(dir, "tmp")
+	if err := os.Mkdir(tmpDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmpDir)
+	return tmpDir
+}
+
+func assertEmptyDir(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		t.Errorf("runTest left %s behind in the temp directory", e.Name())
+	}
+}
+
+func TestRunTestPassed(t *testing.T) {
+	tmpDir := fakeFio(t, filepath.Join("testdata", "fio-randrw.json"), 0)
+
+	r := runTest(FioTest{Name: "rw", Description: "mixed"})
+	if r.Status != "PASSED" || r.Error != nil {
+		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
+	}
+	if r.TestName != "rw" || r.Description != "mixed" || r.TotalIOPS != 245657.5 {
+		t.Errorf("result = %+v", r)
+	}
+	assertEmptyDir(t, tmpDir)
+}
+
+func TestRunTestFioFails(t *testing.T) {
+	tmpDir := fakeFio(t, filepath.Join("testdata", "fio-randrw.json"), 1)
+
+	r := runTest(FioTest{Name: "rw"})
+	if r.Status != "FAILED" || r.Error == nil {
+		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
+	}
+	if !strings.Contains(r.Error.Error(), "fake fio:") {
+		t.Errorf("error does not include fio's output: %v", r.Error)
+	}
+	assertEmptyDir(t, tmpDir)
+}
+
+func TestRunTestUnparsableOutput(t *testing.T) {
+	garbage := filepath.Join(t.TempDir(), "garbage.json")
+	if err := os.WriteFile(garbage, []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tmpDir := fakeFio(t, garbage, 0)
+
+	r := runTest(FioTest{Name: "rw"})
+	if r.Status != "FAILED" || r.Error == nil {
+		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
+	}
+	assertEmptyDir(t, tmpDir)
+}
+
+// A test name is free text and may not be usable as a file name.
+func TestRunTestNameWithSlash(t *testing.T) {
+	tmpDir := fakeFio(t, filepath.Join("testdata", "fio-randrw.json"), 0)
+
+	r := runTest(FioTest{Name: "nvme/randrw"})
+	if r.Status != "PASSED" {
+		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
+	}
+	assertEmptyDir(t, tmpDir)
 }

@@ -137,6 +137,9 @@ type TestResult struct {
 	DiskUtil       []FioDiskUtil
 }
 
+// fioBinary is the fio executable to run; tests replace it with a stub.
+var fioBinary = "fio"
+
 func main() {
 	fmt.Println("=== FIO Disk Performance Testing Tool ===")
 	fmt.Println()
@@ -187,7 +190,7 @@ func main() {
 }
 
 func checkFioInstalled() bool {
-	cmd := exec.Command("fio", "--version")
+	cmd := exec.Command(fioBinary, "--version")
 	err := cmd.Run()
 	return err == nil
 }
@@ -219,12 +222,20 @@ func runTest(test FioTest) TestResult {
 	// Build fio command
 	args := buildFioCommand(test)
 
-	// Create temporary file for JSON output
-	tmpFile := fmt.Sprintf("/tmp/fio_output_%s_%d.json", test.Name, time.Now().Unix())
+	// Create temporary file for JSON output. It is removed on every return
+	// path, including a failed or unparsable run.
+	tmp, err := os.CreateTemp("", "fio_output_*.json")
+	if err != nil {
+		result.Error = fmt.Errorf("failed to create fio output file: %v", err)
+		return result
+	}
+	tmpFile := tmp.Name()
+	tmp.Close()
+	defer os.Remove(tmpFile)
 	args = append(args, "--output-format=json", fmt.Sprintf("--output=%s", tmpFile))
 
 	// Run fio command
-	cmd := exec.Command("fio", args...)
+	cmd := exec.Command(fioBinary, args...)
 	output, err := cmd.CombinedOutput()
 
 	result.Duration = time.Since(start)
@@ -243,9 +254,6 @@ func runTest(test FioTest) TestResult {
 
 	// Extract metrics
 	applyFioOutput(&result, fioOutput)
-
-	// Clean up temp file
-	os.Remove(tmpFile)
 
 	return result
 }
