@@ -4,20 +4,20 @@ A Golang tool for automated disk performance testing using FIO.
 
 ## Requirements
 
-- Go 1.21+
-- FIO 3.38+
-- Linux (recommended for libaio support)
+- Go 1.26+ (to build)
+- FIO 3.x in `PATH` (developed against 3.38; the JSON output with `clat_ns` /
+  `lat_ns` fields is required)
+- Linux (the shipped test cases use the `libaio` engine with direct I/O)
 
 ## Installation
 
 ```bash
 # Install FIO
 sudo apt-get install fio  # Ubuntu/Debian
-sudo yum install fio      # RHEL/CentOS
+sudo dnf install fio      # Fedora/RHEL/AlmaLinux/Rocky
 
 # Build the tool
-go mod download
-go build -o fio-qa main.go
+go build -o fio-qa .
 ```
 
 ## Usage
@@ -26,12 +26,20 @@ go build -o fio-qa main.go
 ./fio-qa
 ```
 
+There are no command line flags. Run the tool from the directory that holds
+`fio-testcases.json`, on the filesystem you want to measure: the fio data
+files are created relative to the current directory (see [Cleanup](#cleanup)).
+
 The tool will:
 1. Load test cases from `fio-testcases.json`
 2. Run each test sequentially
 3. Display detailed results in formatted tables
 4. Show overall summary at the end
 5. Save complete results to `test_results-<timestamp>.json`
+
+A test whose fio run fails is reported as failed, with fio's output, and the
+remaining tests still run. The exit status is non-zero only when fio is
+missing or the test cases cannot be loaded.
 
 ## Test Cases
 
@@ -68,7 +76,33 @@ Final summary includes:
 - Performance comparison table
 - Performance highlights (highest IOPS, highest bandwidth, lowest latency)
 
-All tables are perfectly aligned for easy reading.
+All tables share the same width and grow to fit longer values:
+
+```
+IOPS Statistics
+┌──────────────────────────────────────────┬──────────────────────┬──────────────────────┬──────────────────────┐
+│                                          │         READ         │        WRITE         │        TOTAL         │
+├──────────────────────────────────────────┼──────────────────────┼──────────────────────┼──────────────────────┤
+│ IOPS                                     │               122880 │               122778 │               245658 │
+├──────────────────────────────────────────┼──────────────────────┼──────────────────────┼──────────────────────┤
+│ IOPS Min                                 │               117760 │               117504 │                    - │
+├──────────────────────────────────────────┼──────────────────────┼──────────────────────┼──────────────────────┤
+│ IOPS Max                                 │               128000 │               128256 │                    - │
+├──────────────────────────────────────────┼──────────────────────┼──────────────────────┼──────────────────────┤
+│ IOPS Avg                                 │               122944 │               122816 │                    - │
+├──────────────────────────────────────────┼──────────────────────┼──────────────────────┼──────────────────────┤
+│ IOPS StdDev                              │                  640 │                  653 │                    - │
+└──────────────────────────────────────────┴──────────────────────┴──────────────────────┴──────────────────────┘
+```
+
+Notes on the numbers:
+- Bandwidth labelled `MB/s` is fio's `bw_bytes` divided by 1024², i.e. MiB/s.
+- The summary latency of a mixed read/write test is the plain average of the
+  mean read and mean write latency.
+- The percentile table and `latency_percentiles` cover read completion latency
+  only; a write-only test has no percentile table.
+- Only the first job of fio's output is reported, so keep
+  `"group_reporting": true` when `numjobs` is greater than 1.
 
 ### JSON Output
 
@@ -162,7 +196,27 @@ Each test run creates a new timestamped JSON file, allowing you to track perform
 
 ## Configuration
 
-Edit `fio-testcases.json` to customize tests:
+Edit `fio-testcases.json` to customize tests. Each entry maps to fio options:
+
+| Field | fio option | Notes |
+|-------|------------|-------|
+| `name` | `--name` | required; also identifies the test in the results |
+| `description` | — | shown in the report |
+| `filename` | `--filename` | data file or device, relative to the current directory |
+| `size` | `--size` | e.g. `1G` |
+| `direct` | `--direct` | `1` for direct I/O, default `0` |
+| `rw` | `--rw` | `read`, `write`, `randread`, `randwrite`, `randrw`, ... |
+| `bs` | `--bs` | block size, e.g. `4k` |
+| `ioengine` | `--ioengine` | e.g. `libaio` |
+| `iodepth` | `--iodepth` | |
+| `numjobs` | `--numjobs` | |
+| `runtime` | `--runtime` | seconds |
+| `time_based` | `--time_based` | boolean |
+| `group_reporting` | `--group_reporting` | boolean |
+| `eta_newline` | `--eta-newline` | |
+
+Fields that are left out (or zero) are not passed to fio, which then uses its
+own default. A minimal test case:
 
 ```json
 {
@@ -181,13 +235,29 @@ Edit `fio-testcases.json` to customize tests:
 
 ## Cleanup
 
+fio leaves its data files behind: each test's `filename` (up to 50G with the
+shipped test cases) stays in the current directory so that the next run can
+reuse it.
+
 ```bash
-# Remove test files and logs
+# Remove the fio data files of the shipped test cases
 rm -f *.log fio.*.log
 
 # Remove JSON results (optional - you may want to keep these for analysis)
 rm -f test_results-*.json
 ```
+
+## Development
+
+```bash
+gofmt -l .        # must print nothing
+go vet ./...
+go test ./...     # does not need fio; uses fixtures and a stub fio script
+```
+
+The tests compare the rendered tables and the saved JSON with golden files
+under `testdata/`. After an intended output change, regenerate them with
+`go test -update` and review the diff.
 
 ## Features
 
@@ -195,7 +265,7 @@ rm -f test_results-*.json
 - Detailed metrics: IOPS, bandwidth, latency (submission, completion, total)
 - Latency percentile analysis (p1 to p99.99)
 - CPU usage and disk utilization tracking
-- Perfectly aligned table output for easy reading
+- Aligned table output for easy reading
 - Automated JSON export with timestamps for historical tracking
 - Customizable test configurations via JSON
 
