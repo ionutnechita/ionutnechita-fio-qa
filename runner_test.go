@@ -444,3 +444,15 @@ func TestBuildFioCommandOmitsUnsetOptions(t *testing.T) {
 		t.Errorf("buildFioCommand:\n got %q\nwant %q", got, want)
 	}
 }
+
+func TestLoadTestCasesRequiresName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cases.json")
+	content := `{"tests": [{"name": "first", "rw": "read"}, {"description": "unnamed", "rw": "read"}]}`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := loadTestCases(path)
+	if err == nil || !strings.Contains(err.Error(), "test case 2") {
+		t.Errorf("error = %v, want one that names test case 2", err)
+	}
+}

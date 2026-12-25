@@ -208,6 +208,14 @@ func loadTestCases(filename string) (*TestCases, error) {
 		return nil, err
 	}
 
+	// fio needs a job name to run anything; catch a missing one before
+	// spending time on the earlier tests.
+	for i, test := range testCases.Tests {
+		if test.Name == "" {
+			return nil, fmt.Errorf("test case %d has no name", i+1)
+		}
+	}
+
 	return &testCases, nil
 }
 
