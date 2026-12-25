@@ -419,3 +419,28 @@ func TestParseFioOutputOnlyMessages(t *testing.T) {
 		t.Error("expected an error for output without a JSON document")
 	}
 }
+
+// The README documents a minimal test case with only a few fields. The
+// unset ones must be left to fio's defaults, not passed as empty or zero
+// values.
+func TestBuildFioCommandOmitsUnsetOptions(t *testing.T) {
+	test := FioTest{
+		Name:        "test_name",
+		Description: "Test Description",
+		Size:        "1G",
+		RW:          "randread",
+		BS:          "4k",
+		Runtime:     120,
+	}
+	want := []string{
+		"--size=1G",
+		"--direct=0",
+		"--rw=randread",
+		"--bs=4k",
+		"--name=test_name",
+		"--runtime=120",
+	}
+	if got := buildFioCommand(test); !reflect.DeepEqual(got, want) {
+		t.Errorf("buildFioCommand:\n got %q\nwant %q", got, want)
+	}
+}

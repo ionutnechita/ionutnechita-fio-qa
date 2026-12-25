@@ -298,20 +298,34 @@ func applyFioOutput(result *TestResult, fioOutput *FioOutput) {
 	result.Status = "PASSED"
 }
 
+// buildFioCommand turns a test case into fio command line options. Options
+// the test case does not set are left out so that fio applies its own
+// defaults, instead of receiving empty or zero values it rejects (such as
+// --ioengine= or --iodepth=0).
 func buildFioCommand(test FioTest) []string {
-	args := []string{
-		fmt.Sprintf("--filename=%s", test.Filename),
-		fmt.Sprintf("--size=%s", test.Size),
-		fmt.Sprintf("--direct=%d", test.Direct),
-		fmt.Sprintf("--rw=%s", test.RW),
-		fmt.Sprintf("--bs=%s", test.BS),
-		fmt.Sprintf("--ioengine=%s", test.IOEngine),
-		fmt.Sprintf("--iodepth=%d", test.IODepth),
-		fmt.Sprintf("--numjobs=%d", test.NumJobs),
-		fmt.Sprintf("--name=%s", test.Name),
-		fmt.Sprintf("--runtime=%d", test.Runtime),
-		fmt.Sprintf("--eta-newline=%d", test.EtaNewline),
+	var args []string
+	addString := func(option, value string) {
+		if value != "" {
+			args = append(args, fmt.Sprintf("--%s=%s", option, value))
+		}
 	}
+	addInt := func(option string, value int) {
+		if value != 0 {
+			args = append(args, fmt.Sprintf("--%s=%d", option, value))
+		}
+	}
+
+	addString("filename", test.Filename)
+	addString("size", test.Size)
+	args = append(args, fmt.Sprintf("--direct=%d", test.Direct))
+	addString("rw", test.RW)
+	addString("bs", test.BS)
+	addString("ioengine", test.IOEngine)
+	addInt("iodepth", test.IODepth)
+	addInt("numjobs", test.NumJobs)
+	addString("name", test.Name)
+	addInt("runtime", test.Runtime)
+	addInt("eta-newline", test.EtaNewline)
 
 	if test.TimeBased {
 		args = append(args, "--time_based")
