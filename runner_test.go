@@ -456,3 +456,48 @@ func TestLoadTestCasesRequiresName(t *testing.T) {
 		t.Errorf("error = %v, want one that names test case 2", err)
 	}
 }
+
+// The fio-3.43-* fixtures are unmodified --output files written by fio 3.43
+// (psync engine, 16M file, 2 s). The randread one was run with --iodepth=16
+// --numjobs=2, which makes fio put two "note:" lines ahead of the JSON.
+func TestParseRealFioOutput(t *testing.T) {
+	notes, err := parseFioOutput(filepath.Join("testdata", "fio-3.43-randread-notes.json"))
+	if err != nil {
+		t.Fatalf("randread with notes: %v", err)
+	}
+	if notes.FioVersion != "fio-3.43" || len(notes.Jobs) != 1 {
+		t.Fatalf("version = %q, jobs = %d", notes.FioVersion, len(notes.Jobs))
+	}
+	read := notes.Jobs[0].Read
+	if read.IOPS != 65993.003498 || read.BWBytes != 270307342 || read.LatNs.Mean != 29777.594970 {
+		t.Errorf("read = iops %v, bw_bytes %v, lat mean %v", read.IOPS, read.BWBytes, read.LatNs.Mean)
+	}
+	if got := read.Clat.Percentile["99.000000"]; got != 156672 {
+		t.Errorf("read clat p99 = %v, want 156672", got)
+	}
+	if notes.Jobs[0].Ctx != 68657 {
+		t.Errorf("ctx = %d, want 68657", notes.Jobs[0].Ctx)
+	}
+	if len(notes.DiskUtil) != 1 || notes.DiskUtil[0].Name != "sda" || notes.DiskUtil[0].Util != 78.957916 {
+		t.Errorf("disk_util = %+v", notes.DiskUtil)
+	}
+
+	out, err := parseFioOutput(filepath.Join("testdata", "fio-3.43-write.json"))
+	if err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	result := TestResult{Status: "FAILED"}
+	applyFioOutput(&result, out)
+	if result.Status != "PASSED" || result.ReadIOPS != 0 || result.WriteIOPS != 716744 {
+		t.Errorf("status %s, read iops %v, write iops %v", result.Status, result.ReadIOPS, result.WriteIOPS)
+	}
+	if want := 2935783424.0 / 1024 / 1024; result.TotalBWMBps != want {
+		t.Errorf("total bandwidth = %v MiB/s, want %v", result.TotalBWMBps, want)
+	}
+	if want := 864.907348 / 1000; result.AvgLatencyUs != want {
+		t.Errorf("average latency = %v us, want %v (write latency only)", result.AvgLatencyUs, want)
+	}
+	if len(out.Jobs[0].Read.Clat.Percentile) != 0 {
+		t.Errorf("write-only job has read percentiles: %v", out.Jobs[0].Read.Clat.Percentile)
+	}
+}
