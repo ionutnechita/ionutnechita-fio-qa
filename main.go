@@ -41,53 +41,53 @@ type TestCases struct {
 
 // FioJobResult represents the result of a single fio job
 type FioJobResult struct {
-	JobName   string     `json:"jobname"`
-	Read      FioIO      `json:"read"`
-	Write     FioIO      `json:"write"`
-	Sync      FioSync    `json:"sync"`
-	UsrCPU    float64    `json:"usr_cpu"`
-	SysCPU    float64    `json:"sys_cpu"`
-	Ctx       int64      `json:"ctx"`
-	MajF      int64      `json:"majf"`
-	MinF      int64      `json:"minf"`
-	IODepths  map[string]float64 `json:"iodepth_level"`
-	LatBins   map[string]float64 `json:"latency_ns"`
+	JobName  string             `json:"jobname"`
+	Read     FioIO              `json:"read"`
+	Write    FioIO              `json:"write"`
+	Sync     FioSync            `json:"sync"`
+	UsrCPU   float64            `json:"usr_cpu"`
+	SysCPU   float64            `json:"sys_cpu"`
+	Ctx      int64              `json:"ctx"`
+	MajF     int64              `json:"majf"`
+	MinF     int64              `json:"minf"`
+	IODepths map[string]float64 `json:"iodepth_level"`
+	LatBins  map[string]float64 `json:"latency_ns"`
 }
 
 // FioIO represents read or write statistics
 type FioIO struct {
-	IOPS          float64   `json:"iops"`
-	BWBytes       float64   `json:"bw_bytes"`      // Bandwidth in bytes/sec
-	BWMean        float64   `json:"bw_mean"`       // Bandwidth mean in KiB/s
-	BWMin         float64   `json:"bw_min"`        // Bandwidth min in KiB/s
-	BWMax         float64   `json:"bw_max"`        // Bandwidth max in KiB/s
-	BWDev         float64   `json:"bw_dev"`        // Bandwidth deviation in KiB/s
-	IOKBytes      float64   `json:"io_kbytes"`
-	Runtime       float64   `json:"runtime"`
-	Slat          FioLatNs  `json:"slat_ns"`
-	Clat          FioClat   `json:"clat_ns"`
-	LatNs         FioLatNs  `json:"lat_ns"`
-	IOPSMin       float64   `json:"iops_min"`
-	IOPSMax       float64   `json:"iops_max"`
-	IOPSMean      float64   `json:"iops_mean"`
-	IOPSStddev    float64   `json:"iops_stddev"`
+	IOPS       float64  `json:"iops"`
+	BWBytes    float64  `json:"bw_bytes"` // Bandwidth in bytes/sec
+	BWMean     float64  `json:"bw_mean"`  // Bandwidth mean in KiB/s
+	BWMin      float64  `json:"bw_min"`   // Bandwidth min in KiB/s
+	BWMax      float64  `json:"bw_max"`   // Bandwidth max in KiB/s
+	BWDev      float64  `json:"bw_dev"`   // Bandwidth deviation in KiB/s
+	IOKBytes   float64  `json:"io_kbytes"`
+	Runtime    float64  `json:"runtime"`
+	Slat       FioLatNs `json:"slat_ns"`
+	Clat       FioClat  `json:"clat_ns"`
+	LatNs      FioLatNs `json:"lat_ns"`
+	IOPSMin    float64  `json:"iops_min"`
+	IOPSMax    float64  `json:"iops_max"`
+	IOPSMean   float64  `json:"iops_mean"`
+	IOPSStddev float64  `json:"iops_stddev"`
 }
 
 // FioLatNs represents latency in nanoseconds
 type FioLatNs struct {
-	Min        float64 `json:"min"`
-	Max        float64 `json:"max"`
-	Mean       float64 `json:"mean"`
-	Stddev     float64 `json:"stddev"`
+	Min        float64            `json:"min"`
+	Max        float64            `json:"max"`
+	Mean       float64            `json:"mean"`
+	Stddev     float64            `json:"stddev"`
 	Percentile map[string]float64 `json:"percentile"`
 }
 
 // FioClat represents completion latency
 type FioClat struct {
-	Min        float64 `json:"min"`
-	Max        float64 `json:"max"`
-	Mean       float64 `json:"mean"`
-	Stddev     float64 `json:"stddev"`
+	Min        float64            `json:"min"`
+	Max        float64            `json:"max"`
+	Mean       float64            `json:"mean"`
+	Stddev     float64            `json:"stddev"`
 	Percentile map[string]float64 `json:"percentile"`
 }
 
@@ -98,17 +98,17 @@ type FioSync struct {
 
 // FioDiskUtil represents disk utilization statistics
 type FioDiskUtil struct {
-	Name        string  `json:"name"`
-	ReadIOs     int64   `json:"read_ios"`
-	WriteIOs    int64   `json:"write_ios"`
-	ReadSectors int64   `json:"read_sectors"`
-	WriteSectors int64  `json:"write_sectors"`
-	ReadMerges  int64   `json:"read_merges"`
-	WriteMerges int64   `json:"write_merges"`
-	ReadTicks   int64   `json:"read_ticks"`
-	WriteTicks  int64   `json:"write_ticks"`
-	InQueue     int64   `json:"in_queue"`
-	Util        float64 `json:"util"`
+	Name         string  `json:"name"`
+	ReadIOs      int64   `json:"read_ios"`
+	WriteIOs     int64   `json:"write_ios"`
+	ReadSectors  int64   `json:"read_sectors"`
+	WriteSectors int64   `json:"write_sectors"`
+	ReadMerges   int64   `json:"read_merges"`
+	WriteMerges  int64   `json:"write_merges"`
+	ReadTicks    int64   `json:"read_ticks"`
+	WriteTicks   int64   `json:"write_ticks"`
+	InQueue      int64   `json:"in_queue"`
+	Util         float64 `json:"util"`
 }
 
 // FioOutput represents the complete fio JSON output
@@ -457,8 +457,8 @@ func displayTestResult(w io.Writer, result TestResult) {
 
 		// Sort and display key percentiles
 		percentiles := []string{"1.000000", "5.000000", "10.000000", "20.000000", "30.000000", "40.000000",
-		                       "50.000000", "60.000000", "70.000000", "80.000000", "90.000000", "95.000000",
-		                       "99.000000", "99.500000", "99.900000", "99.950000", "99.990000"}
+			"50.000000", "60.000000", "70.000000", "80.000000", "90.000000", "95.000000",
+			"99.000000", "99.500000", "99.900000", "99.950000", "99.990000"}
 		for _, p := range percentiles {
 			if val, ok := job.Read.Clat.Percentile[p]; ok {
 				percTable.Append([]string{fmt.Sprintf("p%.2f", parseFloat(p)), fmt.Sprintf("%.2f", val/1000)})
@@ -623,8 +623,8 @@ func (t *reportTable) Render(w io.Writer) {
 
 // JSONResults represents the complete test results in JSON format
 type JSONResults struct {
-	Summary            JSONSummary            `json:"summary"`
-	TestResults        []JSONTestResult       `json:"test_results"`
+	Summary               JSONSummary               `json:"summary"`
+	TestResults           []JSONTestResult          `json:"test_results"`
 	PerformanceHighlights JSONPerformanceHighlights `json:"performance_highlights"`
 }
 
@@ -638,20 +638,20 @@ type JSONSummary struct {
 
 // JSONTestResult represents a single test result for JSON output
 type JSONTestResult struct {
-	TestName       string                `json:"test_name"`
-	Description    string                `json:"description"`
-	Status         string                `json:"status"`
-	Duration       string                `json:"duration"`
-	IOPS           float64               `json:"iops"`
-	BandwidthMBps  float64               `json:"bandwidth_mbps"`
-	LatencyUs      float64               `json:"latency_us"`
-	IOPSStats      JSONIOPSStats         `json:"iops_stats"`
-	BandwidthStats JSONBandwidthStats    `json:"bandwidth_stats"`
-	LatencyStats   JSONLatencyStats      `json:"latency_stats"`
-	Percentiles    JSONPercentiles       `json:"latency_percentiles,omitempty"`
-	CPUUsage       JSONCPUUsage          `json:"cpu_usage,omitempty"`
-	DiskUtil       []JSONDiskUtil        `json:"disk_utilization,omitempty"`
-	Error          string                `json:"error,omitempty"`
+	TestName       string             `json:"test_name"`
+	Description    string             `json:"description"`
+	Status         string             `json:"status"`
+	Duration       string             `json:"duration"`
+	IOPS           float64            `json:"iops"`
+	BandwidthMBps  float64            `json:"bandwidth_mbps"`
+	LatencyUs      float64            `json:"latency_us"`
+	IOPSStats      JSONIOPSStats      `json:"iops_stats"`
+	BandwidthStats JSONBandwidthStats `json:"bandwidth_stats"`
+	LatencyStats   JSONLatencyStats   `json:"latency_stats"`
+	Percentiles    JSONPercentiles    `json:"latency_percentiles,omitempty"`
+	CPUUsage       JSONCPUUsage       `json:"cpu_usage,omitempty"`
+	DiskUtil       []JSONDiskUtil     `json:"disk_utilization,omitempty"`
+	Error          string             `json:"error,omitempty"`
 }
 
 // JSONIOPSStats represents IOPS statistics
@@ -708,32 +708,32 @@ type JSONLatencyMetric struct {
 
 // JSONPercentiles represents latency percentiles
 type JSONPercentiles struct {
-	P1    float64 `json:"p1"`
-	P5    float64 `json:"p5"`
-	P10   float64 `json:"p10"`
-	P20   float64 `json:"p20"`
-	P30   float64 `json:"p30"`
-	P40   float64 `json:"p40"`
-	P50   float64 `json:"p50"`
-	P60   float64 `json:"p60"`
-	P70   float64 `json:"p70"`
-	P80   float64 `json:"p80"`
-	P90   float64 `json:"p90"`
-	P95   float64 `json:"p95"`
-	P99   float64 `json:"p99"`
-	P99_5 float64 `json:"p99_5"`
-	P99_9 float64 `json:"p99_9"`
+	P1     float64 `json:"p1"`
+	P5     float64 `json:"p5"`
+	P10    float64 `json:"p10"`
+	P20    float64 `json:"p20"`
+	P30    float64 `json:"p30"`
+	P40    float64 `json:"p40"`
+	P50    float64 `json:"p50"`
+	P60    float64 `json:"p60"`
+	P70    float64 `json:"p70"`
+	P80    float64 `json:"p80"`
+	P90    float64 `json:"p90"`
+	P95    float64 `json:"p95"`
+	P99    float64 `json:"p99"`
+	P99_5  float64 `json:"p99_5"`
+	P99_9  float64 `json:"p99_9"`
 	P99_95 float64 `json:"p99_95"`
 	P99_99 float64 `json:"p99_99"`
 }
 
 // JSONCPUUsage represents CPU usage statistics
 type JSONCPUUsage struct {
-	UserCPU        float64 `json:"user_cpu_percent"`
-	SystemCPU      float64 `json:"system_cpu_percent"`
-	ContextSwitches int64  `json:"context_switches"`
-	MajorFaults    int64   `json:"major_faults"`
-	MinorFaults    int64   `json:"minor_faults"`
+	UserCPU         float64 `json:"user_cpu_percent"`
+	SystemCPU       float64 `json:"system_cpu_percent"`
+	ContextSwitches int64   `json:"context_switches"`
+	MajorFaults     int64   `json:"major_faults"`
+	MinorFaults     int64   `json:"minor_faults"`
 }
 
 // JSONDiskUtil represents disk utilization
