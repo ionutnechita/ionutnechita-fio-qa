@@ -29,7 +29,9 @@ type JSONSummary struct {
 	TotalDuration string `json:"total_duration"`
 }
 
-// JSONTestResult represents a single test result for JSON output
+// JSONTestResult represents a single test result for JSON output. The
+// percentiles and the CPU usage are left out for a test that produced no fio
+// statistics, such as a failed one.
 type JSONTestResult struct {
 	TestName         string             `json:"test_name"`
 	Description      string             `json:"description"`
@@ -41,9 +43,9 @@ type JSONTestResult struct {
 	IOPSStats        JSONIOPSStats      `json:"iops_stats"`
 	BandwidthStats   JSONBandwidthStats `json:"bandwidth_stats"`
 	LatencyStats     JSONLatencyStats   `json:"latency_stats"`
-	Percentiles      JSONPercentiles    `json:"latency_percentiles,omitempty"`
+	Percentiles      *JSONPercentiles   `json:"latency_percentiles,omitempty"`
 	WritePercentiles *JSONPercentiles   `json:"latency_percentiles_write,omitempty"`
-	CPUUsage         JSONCPUUsage       `json:"cpu_usage,omitempty"`
+	CPUUsage         *JSONCPUUsage      `json:"cpu_usage,omitempty"`
 	DiskUtil         []JSONDiskUtil     `json:"disk_utilization,omitempty"`
 	Error            string             `json:"error,omitempty"`
 }
@@ -344,17 +346,17 @@ func saveResultsToJSON(results []TestResult, filename string) error {
 				},
 			}
 
-			// Populate percentiles for each direction that did IO
-			if len(r.FioJob.Read.Clat.Percentile) > 0 {
-				testResult.Percentiles = percentilesUs(r.FioJob.Read.Clat.Percentile)
-			}
+			// Populate percentiles: the read side for every test that ran
+			// (all zero when it read nothing), the write side when it wrote
+			read := percentilesUs(r.FioJob.Read.Clat.Percentile)
+			testResult.Percentiles = &read
 			if len(r.FioJob.Write.Clat.Percentile) > 0 {
 				write := percentilesUs(r.FioJob.Write.Clat.Percentile)
 				testResult.WritePercentiles = &write
 			}
 
 			// Populate CPU usage
-			testResult.CPUUsage = JSONCPUUsage{
+			testResult.CPUUsage = &JSONCPUUsage{
 				UserCPU:         r.FioJob.UsrCPU,
 				SystemCPU:       r.FioJob.SysCPU,
 				ContextSwitches: r.FioJob.Ctx,

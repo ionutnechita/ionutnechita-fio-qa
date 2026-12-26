@@ -165,17 +165,46 @@ func TestSaveResultsToJSONWritePercentiles(t *testing.T) {
 	if wr.WritePercentiles == nil || !almostEqual(wr.WritePercentiles.P99, 1.928) {
 		t.Errorf("write-only latency_percentiles_write = %+v, want p99 1.928", wr.WritePercentiles)
 	}
-	if wr.Percentiles.P99 != 0 {
+	if wr.Percentiles == nil || wr.Percentiles.P99 != 0 {
 		t.Errorf("write-only read p99 = %v, want 0", wr.Percentiles.P99)
 	}
 	mix := got.TestResults[1]
-	if !almostEqual(mix.Percentiles.P99, 464.896) || mix.WritePercentiles == nil || !almostEqual(mix.WritePercentiles.P99, 6.944) {
+	if mix.Percentiles == nil || !almostEqual(mix.Percentiles.P99, 464.896) || mix.WritePercentiles == nil || !almostEqual(mix.WritePercentiles.P99, 6.944) {
 		t.Errorf("mixed p99 read/write = %v/%+v, want 464.896/6.944", mix.Percentiles.P99, mix.WritePercentiles)
 	}
-	if rd := got.TestResults[2]; rd.WritePercentiles != nil || !almostEqual(rd.Percentiles.P99, 156.672) {
+	if rd := got.TestResults[2]; rd.WritePercentiles != nil || rd.Percentiles == nil || !almostEqual(rd.Percentiles.P99, 156.672) {
 		t.Errorf("read-only percentiles = %+v, write = %+v", rd.Percentiles, rd.WritePercentiles)
 	}
 	if n := bytes.Count(raw, []byte(`"latency_percentiles_write"`)); n != 2 {
 		t.Errorf("latency_percentiles_write appears %d times, want 2", n)
+	}
+}
+
+// A failed test has no fio statistics. Its entry must not carry
+// "latency_percentiles" and "cpu_usage" objects full of zeros, which read
+// like measured values; a passed test always has both, also when the
+// percentiles are all zero because it only wrote.
+func TestSaveResultsToJSONFailedTestHasNoStatistics(t *testing.T) {
+	results := []TestResult{
+		{TestName: "broken", Status: "FAILED", Duration: time.Second, Error: errors.New("fio command failed")},
+		fixtureResult(t, "wr", "write only", "fio-3.43-write.json", 0),
+	}
+	_, raw := saveAndLoad(t, results)
+
+	var file struct {
+		TestResults []map[string]json.RawMessage `json:"test_results"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"latency_percentiles", "latency_percentiles_write", "cpu_usage"} {
+		if value, ok := file.TestResults[0][key]; ok {
+			t.Errorf("failed test has %s: %s", key, value)
+		}
+	}
+	for _, key := range []string{"latency_percentiles", "latency_percentiles_write", "cpu_usage"} {
+		if _, ok := file.TestResults[1][key]; !ok {
+			t.Errorf("passed test has no %s", key)
+		}
 	}
 }

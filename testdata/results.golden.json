@@ -345,32 +345,6 @@
           }
         }
       },
-      "latency_percentiles": {
-        "p1": 0,
-        "p5": 0,
-        "p10": 0,
-        "p20": 0,
-        "p30": 0,
-        "p40": 0,
-        "p50": 0,
-        "p60": 0,
-        "p70": 0,
-        "p80": 0,
-        "p90": 0,
-        "p95": 0,
-        "p99": 0,
-        "p99_5": 0,
-        "p99_9": 0,
-        "p99_95": 0,
-        "p99_99": 0
-      },
-      "cpu_usage": {
-        "user_cpu_percent": 0,
-        "system_cpu_percent": 0,
-        "context_switches": 0,
-        "major_faults": 0,
-        "minor_faults": 0
-      },
       "error": "fio command failed: exit status 1\nOutput: fio: failed to open file"
     }
   ],

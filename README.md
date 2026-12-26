@@ -215,6 +215,10 @@ Results are automatically saved to `test_results-YYYY-MM-DD-HHMMSS.json` with co
 }
 ```
 
+A failed test has `"status": "FAILED"` and an `error` text. Its numbers are
+zero, and it has no `latency_percentiles`, `latency_percentiles_write`,
+`cpu_usage` or `disk_utilization` at all, since fio measured nothing.
+
 Each test run creates a new timestamped JSON file, allowing you to track performance over time.
 
 ## Configuration
