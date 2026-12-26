@@ -122,7 +122,8 @@ func TestApplyFioOutputMixed(t *testing.T) {
 		// lat_ns is nanoseconds; the report uses microseconds.
 		{"ReadLatencyUs", r.ReadLatencyUs, 4166.135188411},
 		{"WriteLatencyUs", r.WriteLatencyUs, 4176.4125},
-		{"AvgLatencyUs", r.AvgLatencyUs, (4166.135188411 + 4176.4125) / 2},
+		// 1228800 reads and 1227775 writes.
+		{"AvgLatencyUs", r.AvgLatencyUs, (4166.135188411*1228800 + 4176.4125*1227775) / (1228800 + 1227775)},
 	}
 	for _, c := range checks {
 		if !almostEqual(c.got, c.want) {
@@ -500,5 +501,36 @@ func TestParseRealFioOutput(t *testing.T) {
 	}
 	if len(out.Jobs[0].Read.Clat.Percentile) != 0 {
 		t.Errorf("write-only job has read percentiles: %v", out.Jobs[0].Read.Clat.Percentile)
+	}
+}
+
+// The average latency of a mixed job is the mean over all IOs, so each
+// direction counts by the number of IOs it completed. The fixture is an
+// unmodified fio 3.43 --output file (psync, 16M file, 2 s, --rw=randrw
+// --rwmixread=80): 31903 reads at a mean of 60309.628687 ns and 8083 writes
+// at 1826.500186 ns.
+func TestApplyFioOutputWeightsLatencyByIOCount(t *testing.T) {
+	r := fixtureResult(t, "mix", "80/20", "fio-3.43-randrw-mix80.json", 0)
+	job := r.FioJob
+	if job.Read.TotalIOs != 31903 || job.Write.TotalIOs != 8083 {
+		t.Fatalf("total_ios read/write = %v/%v", job.Read.TotalIOs, job.Write.TotalIOs)
+	}
+	want := (31903*60309.628687 + 8083*1826.500186) / (31903 + 8083) / 1000
+	if !almostEqual(r.AvgLatencyUs, want) {
+		t.Errorf("AvgLatencyUs = %v, want %v (unweighted would be %v)",
+			r.AvgLatencyUs, want, (60309.628687+1826.500186)/2/1000)
+	}
+}
+
+// Output without total_ios falls back to the IOPS as weights.
+func TestApplyFioOutputWeightsLatencyByIOPSWithoutIOCount(t *testing.T) {
+	out := &FioOutput{Jobs: []FioJobResult{{
+		Read:  FioIO{IOPS: 3000, LatNs: FioLatNs{Mean: 100000}},
+		Write: FioIO{IOPS: 1000, LatNs: FioLatNs{Mean: 500000}},
+	}}}
+	var r TestResult
+	applyFioOutput(&r, out)
+	if !almostEqual(r.AvgLatencyUs, 200) {
+		t.Errorf("AvgLatencyUs = %v, want 200", r.AvgLatencyUs)
 	}
 }

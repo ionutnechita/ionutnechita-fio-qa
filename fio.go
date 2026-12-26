@@ -54,6 +54,7 @@ type FioIO struct {
 	BWMax      float64  `json:"bw_max"`   // Bandwidth max in KiB/s
 	BWDev      float64  `json:"bw_dev"`   // Bandwidth deviation in KiB/s
 	IOKBytes   float64  `json:"io_kbytes"`
+	TotalIOs   float64  `json:"total_ios"` // Completed IOs
 	Runtime    float64  `json:"runtime"`
 	Slat       FioLatNs `json:"slat_ns"`
 	Clat       FioClat  `json:"clat_ns"`

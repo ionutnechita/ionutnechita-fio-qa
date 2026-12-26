@@ -106,8 +106,9 @@ IOPS Statistics
 
 Notes on the numbers:
 - Bandwidth labelled `MB/s` is fio's `bw_bytes` divided by 1024², i.e. MiB/s.
-- The summary latency of a mixed read/write test is the plain average of the
-  mean read and mean write latency.
+- The summary latency of a mixed read/write test is the mean total latency
+  over all IOs: the read and write means weighted by the number of IOs each
+  direction completed (fio's `total_ios`).
 - The percentile table and `latency_percentiles` cover read completion latency
   only; a write-only test has no percentile table.
 - Only the first job of fio's output is reported, so keep

@@ -13,7 +13,7 @@
       "duration": "11s",
       "iops": 245657.5,
       "bandwidth_mbps": 959.599609375,
-      "latency_us": 4171.2738442055,
+      "latency_us": 4171.27170011375,
       "iops_stats": {
         "read": {
           "iops": 122880,

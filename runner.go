@@ -125,17 +125,28 @@ func applyFioOutput(result *TestResult, fioOutput *FioOutput) {
 	result.ReadLatencyUs = job.Read.LatNs.Mean / 1000
 	result.WriteLatencyUs = job.Write.LatNs.Mean / 1000
 
-	if result.ReadIOPS > 0 && result.WriteIOPS > 0 {
-		result.AvgLatencyUs = (result.ReadLatencyUs + result.WriteLatencyUs) / 2
-	} else if result.ReadIOPS > 0 {
-		result.AvgLatencyUs = result.ReadLatencyUs
-	} else {
-		result.AvgLatencyUs = result.WriteLatencyUs
-	}
+	result.AvgLatencyUs = weightedMean(
+		result.ReadLatencyUs, result.WriteLatencyUs, job.Read, job.Write)
 
 	// Store full job result and disk util
 	result.FioJob = &job
 	result.DiskUtil = fioOutput.DiskUtil
 
 	result.Status = "PASSED"
+}
+
+// weightedMean returns the mean of a read and a write value over all IOs:
+// each direction counts by the number of IOs it completed, so a direction
+// that did no IO does not count at all. fio output without total_ios is
+// weighted by IOPS, which is proportional to the IO count when both
+// directions ran for the same time.
+func weightedMean(readValue, writeValue float64, read, write FioIO) float64 {
+	readWeight, writeWeight := read.TotalIOs, write.TotalIOs
+	if readWeight+writeWeight == 0 {
+		readWeight, writeWeight = read.IOPS, write.IOPS
+	}
+	if readWeight+writeWeight == 0 {
+		return 0
+	}
+	return (readValue*readWeight + writeValue*writeWeight) / (readWeight + writeWeight)
 }
