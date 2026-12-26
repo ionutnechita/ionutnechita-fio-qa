@@ -136,7 +136,9 @@ Results are automatically saved to `test_results-YYYY-MM-DD-HHMMSS.json` with co
     "total_tests": 8,
     "passed": 8,
     "failed": 0,
-    "total_duration": "1m23s"
+    "total_duration": "1m23s",
+    "interrupted": false,
+    "tests_not_run": 0
   },
   "test_results": [
     {
@@ -192,7 +194,8 @@ Results are automatically saved to `test_results-YYYY-MM-DD-HHMMSS.json` with co
           "write_sectors": 2008,
           "utilization_percent": 70.39
         }
-      ]
+      ],
+      "job_count": 4
     }
   ],
   "performance_highlights": {
@@ -217,7 +220,23 @@ Results are automatically saved to `test_results-YYYY-MM-DD-HHMMSS.json` with co
 
 A failed test has `"status": "FAILED"` and an `error` text. Its numbers are
 zero, and it has no `latency_percentiles`, `latency_percentiles_write`,
-`cpu_usage` or `disk_utilization` at all, since fio measured nothing.
+`cpu_usage`, `disk_utilization` or `job_count` at all, since fio measured
+nothing.
+
+Three fields describe how complete and how exact the file is:
+
+- `summary.interrupted` is `true` when the run was cut short by SIGINT or
+  SIGTERM, and `summary.tests_not_run` is the number of test cases that were
+  never started. `total_tests`, `passed` and `failed` count only the tests
+  that were started.
+- `"interrupted": true` on a test marks the one that was stopped by the
+  signal (it is `FAILED`); the field is absent on every other test.
+- `job_count` is the number of fio jobs behind a test's figures. Above 1,
+  `fio-qa` combined the jobs itself: the `min`/`max` of `iops_stats` and
+  `bandwidth_stats` and all latency percentiles are then bounds, and the
+  IOPS `stddev` is an estimate, as described under
+  [Terminal Output](#terminal-output). With
+  `"group_reporting": true` fio combines the jobs and `job_count` is 1.
 
 Each test run creates a new timestamped JSON file, allowing you to track performance over time.
 

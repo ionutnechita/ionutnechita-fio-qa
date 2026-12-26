@@ -90,7 +90,7 @@ func run() int {
 	// Save results to JSON file with timestamp
 	timestamp := time.Now().Format("2006-01-02-150405")
 	filename := fmt.Sprintf("test_results-%s.json", timestamp)
-	err = saveResultsToJSON(results, filename)
+	err = saveResultsToJSON(results, len(testCases.Tests), filename)
 	if err != nil {
 		fmt.Printf("Warning: Failed to save results to JSON: %v\n", err)
 	} else {

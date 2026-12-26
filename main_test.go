@@ -211,7 +211,16 @@ exit 0
 		t.Errorf("the second test started after the interrupt:\n%s", output)
 	}
 	if len(savedResults(t)) != 1 {
-		t.Errorf("results files = %v, want one", savedResults(t))
+		t.Fatalf("results files = %v, want one", savedResults(t))
+	}
+	saved, err := os.ReadFile(savedResults(t)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"interrupted": true`, `"tests_not_run": 1`, `"total_tests": 1`} {
+		if !strings.Contains(string(saved), want) {
+			t.Errorf("results file does not contain %s:\n%s", want, saved)
+		}
 	}
 	assertEmptyDir(t, tmp)
 }

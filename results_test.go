@@ -13,7 +13,7 @@ import (
 func saveAndLoad(t *testing.T, results []TestResult) (JSONResults, []byte) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "results.json")
-	if err := saveResultsToJSON(results, path); err != nil {
+	if err := saveResultsToJSON(results, len(results), path); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
@@ -116,7 +116,7 @@ func TestSaveResultsToJSONHighlightsIgnoreFailedTests(t *testing.T) {
 
 func TestSaveResultsToJSONUnwritablePath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "no-such-dir", "results.json")
-	if err := saveResultsToJSON(sampleResults(t), path); err == nil {
+	if err := saveResultsToJSON(sampleResults(t), 3, path); err == nil {
 		t.Error("expected an error for a path in a missing directory")
 	}
 }
@@ -206,5 +206,65 @@ func TestSaveResultsToJSONFailedTestHasNoStatistics(t *testing.T) {
 		if _, ok := file.TestResults[1][key]; !ok {
 			t.Errorf("passed test has no %s", key)
 		}
+	}
+}
+
+// The results file says when a run was cut short, how many tests were left
+// unrun and which test was stopped, so that a partial file cannot be taken
+// for a complete one.
+func TestSaveResultsToJSONInterruptedRun(t *testing.T) {
+	results := []TestResult{
+		fixtureResult(t, "rd", "read only", "fio-3.43-randread-notes.json", time.Second),
+		{TestName: "cut", Status: "FAILED", Interrupted: true, Error: errors.New("interrupted before fio finished")},
+	}
+	path := filepath.Join(t.TempDir(), "results.json")
+	if err := saveResultsToJSON(results, 5, path); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got JSONResults
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Summary.Interrupted || got.Summary.TestsNotRun != 3 || got.Summary.TotalTests != 2 {
+		t.Errorf("summary = %+v, want interrupted with 3 tests not run and 2 run", got.Summary)
+	}
+	if got.TestResults[0].Interrupted || !got.TestResults[1].Interrupted {
+		t.Errorf("interrupted = %v, %v, want false, true", got.TestResults[0].Interrupted, got.TestResults[1].Interrupted)
+	}
+	if n := bytes.Count(raw, []byte(`"interrupted": true`)); n != 2 {
+		t.Errorf(`"interrupted": true appears %d times, want 2 (summary and the stopped test)`, n)
+	}
+
+	// A complete run says so explicitly.
+	complete, raw := saveAndLoad(t, results[:1])
+	if complete.Summary.Interrupted || complete.Summary.TestsNotRun != 0 {
+		t.Errorf("summary of a complete run = %+v", complete.Summary)
+	}
+	for _, key := range []string{`"interrupted": false`, `"tests_not_run": 0`} {
+		if !bytes.Contains(raw, []byte(key)) {
+			t.Errorf("complete run has no %s", key)
+		}
+	}
+}
+
+// job_count tells how many fio jobs the figures of a test cover; above 1
+// they were combined by fio-qa and some of them are bounds or estimates.
+func TestSaveResultsToJSONJobCount(t *testing.T) {
+	results := []TestResult{
+		fixtureResult(t, "two", "two jobs", "fio-3.43-randrw-numjobs2.json", 0),
+		fixtureResult(t, "one", "one job", "fio-3.43-write.json", 0),
+		{TestName: "broken", Status: "FAILED", Error: errors.New("fio command failed")},
+	}
+	got, raw := saveAndLoad(t, results)
+	if got.TestResults[0].JobCount != 2 || got.TestResults[1].JobCount != 1 || got.TestResults[2].JobCount != 0 {
+		t.Errorf("job_count = %d, %d, %d, want 2, 1, 0",
+			got.TestResults[0].JobCount, got.TestResults[1].JobCount, got.TestResults[2].JobCount)
+	}
+	if n := bytes.Count(raw, []byte(`"job_count"`)); n != 2 {
+		t.Errorf("job_count appears %d times, want 2 (not for the failed test)", n)
 	}
 }

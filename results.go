@@ -21,17 +21,23 @@ type JSONResults struct {
 	PerformanceHighlights JSONPerformanceHighlights `json:"performance_highlights"`
 }
 
-// JSONSummary represents the overall summary statistics
+// JSONSummary represents the overall summary statistics. TotalTests counts
+// the tests that were started; after an interrupt (SIGINT or SIGTERM)
+// Interrupted is true and TestsNotRun tells how many more were planned.
 type JSONSummary struct {
 	TotalTests    int    `json:"total_tests"`
 	Passed        int    `json:"passed"`
 	Failed        int    `json:"failed"`
 	TotalDuration string `json:"total_duration"`
+	Interrupted   bool   `json:"interrupted"`
+	TestsNotRun   int    `json:"tests_not_run"`
 }
 
 // JSONTestResult represents a single test result for JSON output. The
 // percentiles and the CPU usage are left out for a test that produced no fio
-// statistics, such as a failed one.
+// statistics, such as a failed one, and so is JobCount: the number of fio
+// jobs the figures cover, which were combined by aggregateJobs when it is
+// above 1. Interrupted marks the test that a signal stopped.
 type JSONTestResult struct {
 	TestName         string             `json:"test_name"`
 	Description      string             `json:"description"`
@@ -47,7 +53,9 @@ type JSONTestResult struct {
 	WritePercentiles *JSONPercentiles   `json:"latency_percentiles_write,omitempty"`
 	CPUUsage         *JSONCPUUsage      `json:"cpu_usage,omitempty"`
 	DiskUtil         []JSONDiskUtil     `json:"disk_utilization,omitempty"`
+	JobCount         int                `json:"job_count,omitempty"`
 	Error            string             `json:"error,omitempty"`
+	Interrupted      bool               `json:"interrupted,omitempty"`
 }
 
 // JSONIOPSStats represents IOPS statistics
@@ -184,7 +192,9 @@ func percentilesUs(ns map[string]float64) JSONPercentiles {
 	}
 }
 
-func saveResultsToJSON(results []TestResult, filename string) error {
+// saveResultsToJSON writes the results of a run that planned total tests to
+// filename.
+func saveResultsToJSON(results []TestResult, total int, filename string) error {
 	// Calculate summary statistics
 	passed := 0
 	failed := 0
@@ -232,6 +242,8 @@ func saveResultsToJSON(results []TestResult, filename string) error {
 			Passed:        passed,
 			Failed:        failed,
 			TotalDuration: totalDuration.String(),
+			Interrupted:   wasInterrupted(results, total),
+			TestsNotRun:   max(total-len(results), 0),
 		},
 		TestResults: make([]JSONTestResult, 0, len(results)),
 		PerformanceHighlights: JSONPerformanceHighlights{
@@ -263,6 +275,8 @@ func saveResultsToJSON(results []TestResult, filename string) error {
 			IOPS:          r.TotalIOPS,
 			BandwidthMBps: r.TotalBWMBps,
 			LatencyUs:     r.AvgLatencyUs,
+			JobCount:      r.JobCount,
+			Interrupted:   r.Interrupted,
 		}
 
 		// Populate IOPS stats

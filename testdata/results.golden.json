@@ -3,7 +3,9 @@
     "total_tests": 3,
     "passed": 2,
     "failed": 1,
-    "total_duration": "21.9s"
+    "total_duration": "21.9s",
+    "interrupted": false,
+    "tests_not_run": 0
   },
   "test_results": [
     {
@@ -142,7 +144,8 @@
           "write_sectors": 9759296,
           "utilization_percent": 99.1053
         }
-      ]
+      ],
+      "job_count": 1
     },
     {
       "test_name": "latency_for_random_reads",
@@ -261,7 +264,8 @@
           "write_sectors": 40,
           "utilization_percent": 91.42
         }
-      ]
+      ],
+      "job_count": 1
     },
     {
       "test_name": "throughput_for_seq_reads",
