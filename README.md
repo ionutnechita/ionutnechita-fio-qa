@@ -46,7 +46,7 @@ remaining tests still run.
 |---|---|
 | 0 | Every test passed. |
 | 1 | At least one test failed (the full report is still printed and the results file written), or the tool could not start: fio is missing or the test cases cannot be loaded. |
-| 130 | The run was interrupted by SIGINT (Ctrl-C) or SIGTERM. fio and its worker processes are stopped (a second signal kills them without waiting, as does a fio that has not stopped after 10 seconds), the interrupted test is reported as failed, the remaining tests are skipped, and the summary and results file cover the tests that were started. A signal that arrives when the last test has already finished changes nothing: the status is 0 or 1 as above. |
+| 130 | The run was interrupted by SIGINT (Ctrl-C), SIGTERM or SIGHUP (the terminal was closed; under `nohup` the hangup is ignored and the run goes on). fio and its worker processes are stopped (a second signal kills them without waiting, as does a fio that has not stopped after 10 seconds), the interrupted test is reported as failed, the remaining tests are skipped, and the summary and results file cover the tests that were started. A signal that arrives when the last test has already finished changes nothing: the status is 0 or 1 as above. |
 
 This makes `fio-qa` usable as a CI gate: `./fio-qa || exit 1`.
 
@@ -225,8 +225,8 @@ nothing.
 
 Three fields describe how complete and how exact the file is:
 
-- `summary.interrupted` is `true` when the run was cut short by SIGINT or
-  SIGTERM, and `summary.tests_not_run` is the number of test cases that were
+- `summary.interrupted` is `true` when the run was cut short by SIGINT,
+  SIGTERM or SIGHUP, and `summary.tests_not_run` is the number of test cases that were
   never started. `total_tests`, `passed` and `failed` count only the tests
   that were started.
 - `"interrupted": true` on a test marks the one that was stopped by the

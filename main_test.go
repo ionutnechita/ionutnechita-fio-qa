@@ -136,8 +136,15 @@ func TestRunExitsOneWithoutTestCases(t *testing.T) {
 
 // An interrupt stops the run but not the reporting: fio is told to stop, its
 // output file is removed, the tests that did run are reported and saved, and
-// the exit status says the run was cut short.
+// the exit status says the run was cut short. A hangup (the terminal was
+// closed) does the same as SIGINT and SIGTERM.
 func TestRunInterrupted(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) { testRunInterrupted(t, sig) })
+	}
+}
+
+func testRunInterrupted(t *testing.T, sig syscall.Signal) {
 	dir := t.TempDir()
 	started := filepath.Join(dir, "started")
 	script := filepath.Join(dir, "fio")
@@ -172,7 +179,7 @@ exit 0
 	go func() {
 		for i := 0; i < 500; i++ {
 			if _, err := os.Stat(started); err == nil {
-				syscall.Kill(os.Getpid(), syscall.SIGINT)
+				syscall.Kill(os.Getpid(), sig)
 				return
 			}
 			time.Sleep(10 * time.Millisecond)

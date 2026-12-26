@@ -22,7 +22,7 @@ type JSONResults struct {
 }
 
 // JSONSummary represents the overall summary statistics. TotalTests counts
-// the tests that were started; after an interrupt (SIGINT or SIGTERM)
+// the tests that were started; after an interrupt (SIGINT, SIGTERM or SIGHUP)
 // Interrupted is true and TestsNotRun tells how many more were planned.
 type JSONSummary struct {
 	TotalTests    int    `json:"total_tests"`

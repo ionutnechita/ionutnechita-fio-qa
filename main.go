@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// exitInterrupted is the exit status after SIGINT or SIGTERM, following the
-// shell convention of 128 plus the signal number of SIGINT.
+// exitInterrupted is the exit status after SIGINT, SIGTERM or SIGHUP,
+// following the shell convention of 128 plus the signal number of SIGINT.
 const exitInterrupted = 130
 
 func main() {
@@ -40,15 +40,20 @@ func run() int {
 	fmt.Printf("Loaded %d test cases\n", len(testCases.Tests))
 	fmt.Println()
 
-	// On SIGINT or SIGTERM stop fio and skip the remaining tests, but still
-	// report and save what has run so far. A second signal does not wait
-	// for fio to stop: it is killed.
+	// On SIGINT, SIGTERM or SIGHUP (the terminal was closed) stop fio and
+	// skip the remaining tests, but still report and save what has run so
+	// far. A second signal does not wait for fio to stop: it is killed.
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	force, kill := context.WithCancel(context.Background())
 	defer kill()
 	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	stopSignals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// Under nohup the hangup stays ignored, so the run goes on.
+	if !signal.Ignored(syscall.SIGHUP) {
+		stopSignals = append(stopSignals, syscall.SIGHUP)
+	}
+	signal.Notify(signals, stopSignals...)
 	defer signal.Stop(signals)
 	go func() {
 		for _, cancel := range []context.CancelFunc{stop, kill} {
