@@ -114,8 +114,16 @@ Notes on the numbers:
   In the results file `latency_percentiles` holds the read percentiles (all
   zero for a write-only test) and `latency_percentiles_write` the write
   percentiles; the latter is left out when the test wrote nothing.
-- Only the first job of fio's output is reported, so keep
-  `"group_reporting": true` when `numjobs` is greater than 1.
+- With `numjobs` greater than 1 and `"group_reporting": false` fio reports
+  every job separately; `fio-qa` then combines the jobs into one result and
+  adds a `Jobs` row to the test information. IOPS, bandwidth, context
+  switches and page faults are summed, CPU usage is averaged, and latency
+  min/max/avg/stddev are computed over the IOs of all jobs, which is what fio
+  itself reports with `group_reporting`. Three kinds of values cannot be
+  derived from per-job numbers and are bounds instead: IOPS/BW Min and Max
+  are the sums of the per-job values, IOPS StdDev assumes the jobs vary
+  independently, and each latency percentile is the highest of the jobs'
+  percentiles. Use `"group_reporting": true` when those values matter.
 
 ### JSON Output
 

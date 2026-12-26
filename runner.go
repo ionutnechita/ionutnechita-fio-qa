@@ -24,7 +24,8 @@ type TestResult struct {
 	Duration       time.Duration
 	Status         string
 	Error          error
-	FioJob         *FioJobResult
+	FioJob         *FioJobResult // all jobs combined, see aggregateJobs
+	JobCount       int           // jobs in fio's output
 	DiskUtil       []FioDiskUtil
 }
 
@@ -105,13 +106,15 @@ func runTest(ctx context.Context, test FioTest) TestResult {
 	return result
 }
 
-// applyFioOutput fills result with the metrics of the first job in fioOutput
-// and marks it as passed. A result without jobs is left untouched.
+// applyFioOutput fills result with the metrics of fioOutput, combined over
+// all of its jobs, and marks it as passed. A result without jobs is left
+// untouched.
 func applyFioOutput(result *TestResult, fioOutput *FioOutput) {
 	if len(fioOutput.Jobs) == 0 {
 		return
 	}
-	job := fioOutput.Jobs[0]
+	job := aggregateJobs(fioOutput.Jobs)
+	result.JobCount = len(fioOutput.Jobs)
 
 	result.ReadIOPS = job.Read.IOPS
 	result.WriteIOPS = job.Write.IOPS

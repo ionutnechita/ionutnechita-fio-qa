@@ -36,6 +36,9 @@ func displayTestResult(w io.Writer, result TestResult) {
 	infoTable.Append([]string{"Test Name", result.TestName})
 	infoTable.Append([]string{"Description", result.Description})
 	infoTable.Append([]string{"Duration", result.Duration.Round(time.Second).String()})
+	if result.JobCount > 1 {
+		infoTable.Append([]string{"Jobs", fmt.Sprintf("%d, reported as one (see README)", result.JobCount)})
+	}
 	infoTable.Render(w)
 	fmt.Fprintln(w)
 

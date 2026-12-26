@@ -71,17 +71,12 @@ type FioLatNs struct {
 	Max        float64            `json:"max"`
 	Mean       float64            `json:"mean"`
 	Stddev     float64            `json:"stddev"`
+	N          float64            `json:"N"` // Number of samples
 	Percentile map[string]float64 `json:"percentile"`
 }
 
 // FioClat represents completion latency
-type FioClat struct {
-	Min        float64            `json:"min"`
-	Max        float64            `json:"max"`
-	Mean       float64            `json:"mean"`
-	Stddev     float64            `json:"stddev"`
-	Percentile map[string]float64 `json:"percentile"`
-}
+type FioClat = FioLatNs
 
 // FioSync represents sync statistics
 type FioSync struct {

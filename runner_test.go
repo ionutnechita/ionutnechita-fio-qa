@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -532,5 +533,83 @@ func TestApplyFioOutputWeightsLatencyByIOPSWithoutIOCount(t *testing.T) {
 	applyFioOutput(&r, out)
 	if !almostEqual(r.AvgLatencyUs, 200) {
 		t.Errorf("AvgLatencyUs = %v, want 200", r.AvgLatencyUs)
+	}
+}
+
+// With numjobs > 1 and no group_reporting fio reports every job on its own;
+// the result must cover all of them, not the first. The fixture is an
+// unmodified fio 3.43 --output file (psync, 16M file, 2 s, --rw=randrw
+// --numjobs=2); the expected values are computed from its two job sections.
+func TestApplyFioOutputAggregatesJobs(t *testing.T) {
+	r := fixtureResult(t, "two", "two jobs", "fio-3.43-randrw-numjobs2.json", 0)
+	if r.Status != "PASSED" || r.JobCount != 2 {
+		t.Fatalf("status = %q, jobs = %d", r.Status, r.JobCount)
+	}
+	const (
+		readIOs1, readIOs2   = 37091.0, 36986.0
+		writeIOs1, writeIOs2 = 37106.0, 37203.0
+		readLat1, readLat2   = 30406.046453, 29854.041529
+		writeLat1, writeLat2 = 20155.240069, 20705.439131
+	)
+	readLat := (readIOs1*readLat1 + readIOs2*readLat2) / (readIOs1 + readIOs2)
+	writeLat := (writeIOs1*writeLat1 + writeIOs2*writeLat2) / (writeIOs1 + writeIOs2)
+	allIOs := readIOs1 + readIOs2 + writeIOs1 + writeIOs2
+	// Pooled standard deviation of the read latency, from each job's
+	// sample count, mean and standard deviation.
+	readStddev := math.Sqrt((readIOs1*(49584.448811*49584.448811+readLat1*readLat1)+
+		readIOs2*(45826.070248*45826.070248+readLat2*readLat2))/(readIOs1+readIOs2) - readLat*readLat)
+
+	job := r.FioJob
+	checks := []struct {
+		name      string
+		got, want float64
+	}{
+		{"ReadIOPS", r.ReadIOPS, 18536.231884 + 18483.758121},
+		{"WriteIOPS", r.WriteIOPS, 18543.728136 + 18592.203898},
+		{"TotalIOPS", r.TotalIOPS, 18536.231884 + 18483.758121 + 18543.728136 + 18592.203898},
+		{"ReadBWMBps", r.ReadBWMBps, (75924405.0 + 75709473) / 1024 / 1024},
+		{"WriteBWMBps", r.WriteBWMBps, (75955110.0 + 76153667) / 1024 / 1024},
+		{"ReadLatencyUs", r.ReadLatencyUs, readLat / 1000},
+		{"WriteLatencyUs", r.WriteLatencyUs, writeLat / 1000},
+		{"AvgLatencyUs", r.AvgLatencyUs, (readLat*(readIOs1+readIOs2) + writeLat*(writeIOs1+writeIOs2)) / allIOs / 1000},
+		{"read total_ios", job.Read.TotalIOs, readIOs1 + readIOs2},
+		{"read lat min", job.Read.LatNs.Min, 266},
+		{"read lat max", job.Read.LatNs.Max, 4324133},
+		{"read lat stddev", job.Read.LatNs.Stddev, readStddev},
+		{"read iops mean", job.Read.IOPSMean, 18545.5 + 18493.0},
+		{"read iops min", job.Read.IOPSMin, 17676 + 17682},
+		{"read iops max", job.Read.IOPSMax, 19460 + 19534},
+		{"read bw mean", job.Read.BWMean, 74182.0 + 73972.0},
+		// The highest of the two jobs: 27264 and 13632, 140288 and 136192.
+		{"read clat p50", job.Read.Clat.Percentile["50.000000"], 27264},
+		{"read clat p99", job.Read.Clat.Percentile["99.000000"], 140288},
+		// psync has no submission latency: no samples in either job.
+		{"read slat mean", job.Read.Slat.Mean, 0},
+		{"usr_cpu", job.UsrCPU, (1.2 + 1.7) / 2},
+		{"sys_cpu", job.SysCPU, (10.75 + 10.5) / 2},
+		{"ctx", float64(job.Ctx), 40733 + 40635},
+		{"minf", float64(job.MinF), 12 + 10},
+	}
+	for _, c := range checks {
+		if !almostEqual(c.got, c.want) {
+			t.Errorf("%s = %v, want %v", c.name, c.got, c.want)
+		}
+	}
+
+	var buf bytes.Buffer
+	displayTestResult(&buf, r)
+	if !strings.Contains(buf.String(), "2, reported as one") {
+		t.Errorf("report does not say that two jobs were combined:\n%s", buf.String())
+	}
+}
+
+// One job is reported as it is.
+func TestAggregateJobsSingleJob(t *testing.T) {
+	out, err := parseFioOutput(filepath.Join("testdata", "fio-randrw.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := aggregateJobs(out.Jobs); !reflect.DeepEqual(got, out.Jobs[0]) {
+		t.Errorf("a single job was changed by aggregation")
 	}
 }
