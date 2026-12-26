@@ -8,8 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func almostEqual(a, b float64) bool {
@@ -310,7 +313,7 @@ func assertEmptyDir(t *testing.T, dir string) {
 func TestRunTestPassed(t *testing.T) {
 	tmpDir := fakeFio(t, filepath.Join("testdata", "fio-randrw.json"), 0)
 
-	r := runTest(context.Background(), FioTest{Name: "rw", Description: "mixed"})
+	r := runTest(context.Background(), context.Background(), FioTest{Name: "rw", Description: "mixed"})
 	if r.Status != "PASSED" || r.Error != nil {
 		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
 	}
@@ -323,7 +326,7 @@ func TestRunTestPassed(t *testing.T) {
 func TestRunTestFioFails(t *testing.T) {
 	tmpDir := fakeFio(t, filepath.Join("testdata", "fio-randrw.json"), 1)
 
-	r := runTest(context.Background(), FioTest{Name: "rw"})
+	r := runTest(context.Background(), context.Background(), FioTest{Name: "rw"})
 	if r.Status != "FAILED" || r.Error == nil {
 		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
 	}
@@ -340,7 +343,7 @@ func TestRunTestUnparsableOutput(t *testing.T) {
 	}
 	tmpDir := fakeFio(t, garbage, 0)
 
-	r := runTest(context.Background(), FioTest{Name: "rw"})
+	r := runTest(context.Background(), context.Background(), FioTest{Name: "rw"})
 	if r.Status != "FAILED" || r.Error == nil {
 		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
 	}
@@ -351,7 +354,7 @@ func TestRunTestUnparsableOutput(t *testing.T) {
 func TestRunTestNameWithSlash(t *testing.T) {
 	tmpDir := fakeFio(t, filepath.Join("testdata", "fio-randrw.json"), 0)
 
-	r := runTest(context.Background(), FioTest{Name: "nvme/randrw"})
+	r := runTest(context.Background(), context.Background(), FioTest{Name: "nvme/randrw"})
 	if r.Status != "PASSED" {
 		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
 	}
@@ -367,7 +370,7 @@ func TestRunTestNoJobs(t *testing.T) {
 	}
 	fakeFio(t, empty, 0)
 
-	r := runTest(context.Background(), FioTest{Name: "rw"})
+	r := runTest(context.Background(), context.Background(), FioTest{Name: "rw"})
 	if r.Status != "FAILED" {
 		t.Fatalf("status = %q", r.Status)
 	}
@@ -644,4 +647,128 @@ func TestAggregateLatencySampleStddev(t *testing.T) {
 	if one.Stddev != 0 || one.Mean != 10 || one.Min != 10 {
 		t.Errorf("single sample: %+v", one)
 	}
+}
+
+// stubbornFio replaces fio with a script that starts a worker process,
+// records both process IDs in the returned files and then waits. With
+// ignoreInterrupt the script itself ignores SIGINT as well; its worker
+// always does.
+func stubbornFio(t *testing.T, ignoreInterrupt bool) (started, pids string) {
+	t.Helper()
+	dir := t.TempDir()
+	started = filepath.Join(dir, "started")
+	pids = filepath.Join(dir, "pids")
+	trap := ""
+	if ignoreInterrupt {
+		trap = "trap '' INT"
+	}
+	script := filepath.Join(dir, "fio")
+	body := fmt.Sprintf(`#!/bin/sh
+case "$*" in
+*--name=*) ;;
+*) exit 0 ;;
+esac
+%[1]s
+(trap '' INT; exec sleep 300) &
+echo "$$ $!" > %[2]q
+touch %[3]q
+wait
+`, trap, pids, started)
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := fioBinary
+	fioBinary = script
+	t.Cleanup(func() { fioBinary = old })
+	t.Setenv("TMPDIR", t.TempDir())
+	return started, pids
+}
+
+// waitForFile waits until path exists.
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	for i := 0; i < 500; i++ {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("%s did not appear", path)
+}
+
+// assertProcessesGone fails if a process listed in the pids file is still
+// running shortly after the test's fio was stopped. Processes that do
+// survive are killed so that they do not outlive the test.
+func assertProcessesGone(t *testing.T, pidsFile string) {
+	t.Helper()
+	data, err := os.ReadFile(pidsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range strings.Fields(string(data)) {
+		pid, err := strconv.Atoi(field)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gone := false
+		for i := 0; i < 200 && !gone; i++ {
+			// A zombie still answers signal 0; it is gone once reaped.
+			gone = syscall.Kill(pid, 0) == syscall.ESRCH
+			if !gone {
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		if !gone {
+			t.Errorf("process %d survived the interrupt", pid)
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+}
+
+// One interrupt stops fio and every process it started, also a worker that
+// does not react to SIGINT, without waiting for the stop timeout.
+func TestRunTestInterruptStopsWorkers(t *testing.T) {
+	started, pids := stubbornFio(t, false)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		waitForFile(t, started)
+		cancel()
+	}()
+
+	begin := time.Now()
+	r := runTest(ctx, context.Background(), FioTest{Name: "rw"})
+	if elapsed := time.Since(begin); elapsed > fioStopTimeout/2 {
+		t.Errorf("runTest took %v", elapsed)
+	}
+	if r.Status != "FAILED" || !r.Interrupted {
+		t.Errorf("status = %q, interrupted = %v, error = %v", r.Status, r.Interrupted, r.Error)
+	}
+	assertProcessesGone(t, pids)
+}
+
+// A second interrupt does not wait for a fio that ignores the first one:
+// fio and its workers are killed at once.
+func TestRunTestSecondInterruptKills(t *testing.T) {
+	started, pids := stubbornFio(t, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	force, kill := context.WithCancel(context.Background())
+	defer kill()
+	go func() {
+		waitForFile(t, started)
+		cancel()
+		time.Sleep(200 * time.Millisecond)
+		kill()
+	}()
+
+	begin := time.Now()
+	r := runTest(ctx, force, FioTest{Name: "rw"})
+	if elapsed := time.Since(begin); elapsed > fioStopTimeout/2 {
+		t.Errorf("runTest took %v after two interrupts", elapsed)
+	}
+	if r.Status != "FAILED" || !r.Interrupted {
+		t.Errorf("status = %q, interrupted = %v, error = %v", r.Status, r.Interrupted, r.Error)
+	}
+	assertProcessesGone(t, pids)
 }

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"syscall"
 	"time"
 )
 
@@ -40,12 +43,13 @@ func checkFioInstalled() bool {
 }
 
 // fioStopTimeout is how long fio gets to stop after it was interrupted before
-// it is killed.
+// it is killed, and how long its output is waited for after it exited.
 const fioStopTimeout = 10 * time.Second
 
 // runTest runs one test case with fio. Cancelling ctx interrupts fio and
-// fails the test.
-func runTest(ctx context.Context, test FioTest) TestResult {
+// fails the test; cancelling force as well kills fio without waiting for it
+// to stop.
+func runTest(ctx, force context.Context, test FioTest) TestResult {
 	result := TestResult{
 		TestName:    test.Name,
 		Description: test.Description,
@@ -69,18 +73,13 @@ func runTest(ctx context.Context, test FioTest) TestResult {
 	defer os.Remove(tmpFile)
 	args = append(args, "--output-format=json", fmt.Sprintf("--output=%s", tmpFile))
 
-	// Run fio command. On cancellation fio gets SIGINT, on which it stops
-	// its worker processes itself; killing it outright would orphan them.
-	cmd := exec.CommandContext(ctx, fioBinary, args...)
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	cmd.WaitDelay = fioStopTimeout
-	output, err := cmd.CombinedOutput()
+	output, interrupted, err := runFio(ctx, force, args)
 
 	result.Duration = time.Since(start)
 
 	// An interrupted fio may still exit 0 with the statistics of a partial
 	// run; those are not the result of the test that was asked for.
-	if ctx.Err() != nil {
+	if interrupted {
 		result.Interrupted = true
 		result.Error = fmt.Errorf("interrupted before fio finished")
 		return result
@@ -106,6 +105,79 @@ func runTest(ctx context.Context, test FioTest) TestResult {
 	applyFioOutput(&result, fioOutput)
 
 	return result
+}
+
+// runFio runs fio with args and returns what it printed. fio runs in a
+// process group of its own, so that it can be signalled together with the
+// worker processes it starts.
+//
+// When ctx is cancelled the group gets SIGINT, on which fio stops its
+// workers and exits. If force is cancelled too, or fio has not exited after
+// fioStopTimeout, the group is killed. interrupted tells that fio was
+// signalled; a fio that exited on its own before that is not interrupted,
+// whatever ctx says afterwards.
+func runFio(ctx, force context.Context, args []string) (output []byte, interrupted bool, err error) {
+	// The output goes through a pipe of our own instead of the one
+	// exec.Cmd would create: Wait then returns as soon as fio itself has
+	// exited, also while a left-over worker still holds the pipe open.
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return nil, false, err
+	}
+	defer pr.Close()
+
+	cmd := exec.Command(fioBinary, args...)
+	cmd.Stdout = pw
+	cmd.Stderr = pw
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	err = cmd.Start()
+	pw.Close()
+	if err != nil {
+		return nil, false, err
+	}
+	// The group ID is fio's process ID. Errors are ignored: the group is
+	// gone once all of its processes have exited.
+	signalGroup := func(sig syscall.Signal) { _ = syscall.Kill(-cmd.Process.Pid, sig) }
+
+	var buf bytes.Buffer
+	copied := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&buf, pr)
+		close(copied)
+	}()
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+
+	select {
+	case err = <-exited:
+	case <-ctx.Done():
+		interrupted = true
+		signalGroup(syscall.SIGINT)
+		stopTimer := time.NewTimer(fioStopTimeout)
+		select {
+		case err = <-exited:
+			// fio is gone; a worker that did not stop with it must
+			// not be left behind.
+			signalGroup(syscall.SIGKILL)
+		case <-force.Done():
+			signalGroup(syscall.SIGKILL)
+			err = <-exited
+		case <-stopTimer.C:
+			signalGroup(syscall.SIGKILL)
+			err = <-exited
+		}
+		stopTimer.Stop()
+	}
+
+	// Everything fio printed has normally been read by now. A process that
+	// still holds the pipe open must not block the run for good.
+	select {
+	case <-copied:
+	case <-time.After(fioStopTimeout):
+		pr.Close()
+		<-copied
+	}
+	return buf.Bytes(), interrupted, err
 }
 
 // applyFioOutput fills result with the metrics of fioOutput, combined over

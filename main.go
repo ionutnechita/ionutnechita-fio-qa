@@ -41,9 +41,25 @@ func run() int {
 	fmt.Println()
 
 	// On SIGINT or SIGTERM stop fio and skip the remaining tests, but still
-	// report and save what has run so far.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// report and save what has run so far. A second signal does not wait
+	// for fio to stop: it is killed.
+	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
+	force, kill := context.WithCancel(context.Background())
+	defer kill()
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	go func() {
+		for _, cancel := range []context.CancelFunc{stop, kill} {
+			select {
+			case <-signals:
+				cancel()
+			case <-force.Done():
+				return
+			}
+		}
+	}()
 
 	// Run all tests and collect results
 	var results []TestResult
@@ -54,7 +70,7 @@ func run() int {
 		fmt.Printf("[%d/%d] Running test: %s\n", i+1, len(testCases.Tests), test.Description)
 		fmt.Println(strings.Repeat("=", 80))
 
-		result := runTest(ctx, test)
+		result := runTest(ctx, force, test)
 		results = append(results, result)
 
 		// Display individual test result
