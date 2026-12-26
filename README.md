@@ -109,8 +109,11 @@ Notes on the numbers:
 - The summary latency of a mixed read/write test is the mean total latency
   over all IOs: the read and write means weighted by the number of IOs each
   direction completed (fio's `total_ios`).
-- The percentile table and `latency_percentiles` cover read completion latency
-  only; a write-only test has no percentile table.
+- The percentile table shows completion latency for the directions that did
+  IO: a read and a write column for a mixed test, a single column otherwise.
+  In the results file `latency_percentiles` holds the read percentiles (all
+  zero for a write-only test) and `latency_percentiles_write` the write
+  percentiles; the latter is left out when the test wrote nothing.
 - Only the first job of fio's output is reported, so keep
   `"group_reporting": true` when `numjobs` is greater than 1.
 
@@ -163,6 +166,7 @@ Results are automatically saved to `test_results-YYYY-MM-DD-HHMMSS.json` with co
         "p99_9": 8716.29,
         "p99_99": 10420.22
       },
+      "latency_percentiles_write": { ... },
       "cpu_usage": {
         "user_cpu_percent": 3.93,
         "system_cpu_percent": 19.36,

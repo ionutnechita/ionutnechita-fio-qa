@@ -87,21 +87,8 @@ func displayTestResult(w io.Writer, result TestResult) {
 	fmt.Fprintln(w)
 
 	// Completion Latency Percentiles
-	if job != nil && len(job.Read.Clat.Percentile) > 0 {
-		fmt.Fprintln(w, "Completion Latency Percentiles (microseconds) - Read")
-		percTable := newReportTable("Percentile", "Latency (μs)")
-
-		// Sort and display key percentiles
-		percentiles := []string{"1.000000", "5.000000", "10.000000", "20.000000", "30.000000", "40.000000",
-			"50.000000", "60.000000", "70.000000", "80.000000", "90.000000", "95.000000",
-			"99.000000", "99.500000", "99.900000", "99.950000", "99.990000"}
-		for _, p := range percentiles {
-			if val, ok := job.Read.Clat.Percentile[p]; ok {
-				percTable.Append([]string{fmt.Sprintf("p%.2f", parseFloat(p)), fmt.Sprintf("%.2f", val/1000)})
-			}
-		}
-		percTable.Render(w)
-		fmt.Fprintln(w)
+	if job != nil {
+		displayPercentiles(w, job)
 	}
 
 	// CPU Usage
@@ -136,6 +123,60 @@ func displayTestResult(w io.Writer, result TestResult) {
 		diskTable.Render(w)
 		fmt.Fprintln(w)
 	}
+}
+
+// reportedPercentiles are the completion latency percentiles shown in the
+// report, as keyed in fio's output.
+var reportedPercentiles = []string{"1.000000", "5.000000", "10.000000", "20.000000", "30.000000", "40.000000",
+	"50.000000", "60.000000", "70.000000", "80.000000", "90.000000", "95.000000",
+	"99.000000", "99.500000", "99.900000", "99.950000", "99.990000"}
+
+// displayPercentiles writes the completion latency percentiles of the
+// directions that did IO: one value column for a read-only or write-only
+// job, a read and a write column for a mixed one. A job without percentiles
+// gets no table.
+func displayPercentiles(w io.Writer, job *FioJobResult) {
+	read, write := job.Read.Clat.Percentile, job.Write.Clat.Percentile
+	cell := func(percentiles map[string]float64, p string) string {
+		if val, ok := percentiles[p]; ok {
+			return fmt.Sprintf("%.2f", val/1000)
+		}
+		return "-"
+	}
+
+	var table *reportTable
+	switch {
+	case len(read) > 0 && len(write) > 0:
+		fmt.Fprintln(w, "Completion Latency Percentiles (microseconds)")
+		table = newReportTable("Percentile", "Read (μs)", "Write (μs)")
+		for _, p := range reportedPercentiles {
+			_, inRead := read[p]
+			_, inWrite := write[p]
+			if inRead || inWrite {
+				table.Append([]string{percentileLabel(p), cell(read, p), cell(write, p)})
+			}
+		}
+	case len(read) > 0 || len(write) > 0:
+		direction, percentiles := "Read", read
+		if len(read) == 0 {
+			direction, percentiles = "Write", write
+		}
+		fmt.Fprintf(w, "Completion Latency Percentiles (microseconds) - %s\n", direction)
+		table = newReportTable("Percentile", "Latency (μs)")
+		for _, p := range reportedPercentiles {
+			if _, ok := percentiles[p]; ok {
+				table.Append([]string{percentileLabel(p), cell(percentiles, p)})
+			}
+		}
+	default:
+		return
+	}
+	table.Render(w)
+	fmt.Fprintln(w)
+}
+
+func percentileLabel(key string) string {
+	return fmt.Sprintf("p%.2f", parseFloat(key))
 }
 
 // truncateName shortens name to at most max characters without splitting a

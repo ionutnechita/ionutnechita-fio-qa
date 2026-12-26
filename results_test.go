@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -147,5 +148,34 @@ func TestSaveResultsToJSONNoPassedTests(t *testing.T) {
 	empty, _ := saveAndLoad(t, nil)
 	if empty.Summary.TotalTests != 0 || empty.PerformanceHighlights.LowestLatency.Value != 0 || len(empty.TestResults) != 0 {
 		t.Errorf("empty run = %+v", empty)
+	}
+}
+
+// "latency_percentiles" stays the read side; writes get their own object,
+// present only when the test wrote something.
+func TestSaveResultsToJSONWritePercentiles(t *testing.T) {
+	results := []TestResult{
+		fixtureResult(t, "wr", "write only", "fio-3.43-write.json", 0),
+		fixtureResult(t, "mix", "80/20", "fio-3.43-randrw-mix80.json", 0),
+		fixtureResult(t, "rd", "read only", "fio-3.43-randread-notes.json", 0),
+	}
+	got, raw := saveAndLoad(t, results)
+
+	wr := got.TestResults[0]
+	if wr.WritePercentiles == nil || !almostEqual(wr.WritePercentiles.P99, 1.928) {
+		t.Errorf("write-only latency_percentiles_write = %+v, want p99 1.928", wr.WritePercentiles)
+	}
+	if wr.Percentiles.P99 != 0 {
+		t.Errorf("write-only read p99 = %v, want 0", wr.Percentiles.P99)
+	}
+	mix := got.TestResults[1]
+	if !almostEqual(mix.Percentiles.P99, 464.896) || mix.WritePercentiles == nil || !almostEqual(mix.WritePercentiles.P99, 6.944) {
+		t.Errorf("mixed p99 read/write = %v/%+v, want 464.896/6.944", mix.Percentiles.P99, mix.WritePercentiles)
+	}
+	if rd := got.TestResults[2]; rd.WritePercentiles != nil || !almostEqual(rd.Percentiles.P99, 156.672) {
+		t.Errorf("read-only percentiles = %+v, write = %+v", rd.Percentiles, rd.WritePercentiles)
+	}
+	if n := bytes.Count(raw, []byte(`"latency_percentiles_write"`)); n != 2 {
+		t.Errorf("latency_percentiles_write appears %d times, want 2", n)
 	}
 }

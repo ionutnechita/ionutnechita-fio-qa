@@ -31,20 +31,21 @@ type JSONSummary struct {
 
 // JSONTestResult represents a single test result for JSON output
 type JSONTestResult struct {
-	TestName       string             `json:"test_name"`
-	Description    string             `json:"description"`
-	Status         string             `json:"status"`
-	Duration       string             `json:"duration"`
-	IOPS           float64            `json:"iops"`
-	BandwidthMBps  float64            `json:"bandwidth_mbps"`
-	LatencyUs      float64            `json:"latency_us"`
-	IOPSStats      JSONIOPSStats      `json:"iops_stats"`
-	BandwidthStats JSONBandwidthStats `json:"bandwidth_stats"`
-	LatencyStats   JSONLatencyStats   `json:"latency_stats"`
-	Percentiles    JSONPercentiles    `json:"latency_percentiles,omitempty"`
-	CPUUsage       JSONCPUUsage       `json:"cpu_usage,omitempty"`
-	DiskUtil       []JSONDiskUtil     `json:"disk_utilization,omitempty"`
-	Error          string             `json:"error,omitempty"`
+	TestName         string             `json:"test_name"`
+	Description      string             `json:"description"`
+	Status           string             `json:"status"`
+	Duration         string             `json:"duration"`
+	IOPS             float64            `json:"iops"`
+	BandwidthMBps    float64            `json:"bandwidth_mbps"`
+	LatencyUs        float64            `json:"latency_us"`
+	IOPSStats        JSONIOPSStats      `json:"iops_stats"`
+	BandwidthStats   JSONBandwidthStats `json:"bandwidth_stats"`
+	LatencyStats     JSONLatencyStats   `json:"latency_stats"`
+	Percentiles      JSONPercentiles    `json:"latency_percentiles,omitempty"`
+	WritePercentiles *JSONPercentiles   `json:"latency_percentiles_write,omitempty"`
+	CPUUsage         JSONCPUUsage       `json:"cpu_usage,omitempty"`
+	DiskUtil         []JSONDiskUtil     `json:"disk_utilization,omitempty"`
+	Error            string             `json:"error,omitempty"`
 }
 
 // JSONIOPSStats represents IOPS statistics
@@ -99,7 +100,10 @@ type JSONLatencyMetric struct {
 	StdDev float64 `json:"stddev"`
 }
 
-// JSONPercentiles represents latency percentiles
+// JSONPercentiles represents completion latency percentiles in microseconds.
+// In a test result "latency_percentiles" holds those of the reads, as it
+// always has, and "latency_percentiles_write" those of the writes; the latter
+// is left out when the test wrote nothing.
 type JSONPercentiles struct {
 	P1     float64 `json:"p1"`
 	P5     float64 `json:"p5"`
@@ -151,6 +155,31 @@ type JSONHighlight struct {
 	TestName string  `json:"test_name"`
 	Value    float64 `json:"value"`
 	Unit     string  `json:"unit"`
+}
+
+// percentilesUs converts fio's completion latency percentiles from
+// nanoseconds to microseconds.
+func percentilesUs(ns map[string]float64) JSONPercentiles {
+	us := func(key string) float64 { return getPercentile(ns, key) / 1000 }
+	return JSONPercentiles{
+		P1:     us("1.000000"),
+		P5:     us("5.000000"),
+		P10:    us("10.000000"),
+		P20:    us("20.000000"),
+		P30:    us("30.000000"),
+		P40:    us("40.000000"),
+		P50:    us("50.000000"),
+		P60:    us("60.000000"),
+		P70:    us("70.000000"),
+		P80:    us("80.000000"),
+		P90:    us("90.000000"),
+		P95:    us("95.000000"),
+		P99:    us("99.000000"),
+		P99_5:  us("99.500000"),
+		P99_9:  us("99.900000"),
+		P99_95: us("99.950000"),
+		P99_99: us("99.990000"),
+	}
 }
 
 func saveResultsToJSON(results []TestResult, filename string) error {
@@ -315,27 +344,13 @@ func saveResultsToJSON(results []TestResult, filename string) error {
 				},
 			}
 
-			// Populate percentiles (convert from ns to us)
+			// Populate percentiles for each direction that did IO
 			if len(r.FioJob.Read.Clat.Percentile) > 0 {
-				testResult.Percentiles = JSONPercentiles{
-					P1:     getPercentile(r.FioJob.Read.Clat.Percentile, "1.000000") / 1000,
-					P5:     getPercentile(r.FioJob.Read.Clat.Percentile, "5.000000") / 1000,
-					P10:    getPercentile(r.FioJob.Read.Clat.Percentile, "10.000000") / 1000,
-					P20:    getPercentile(r.FioJob.Read.Clat.Percentile, "20.000000") / 1000,
-					P30:    getPercentile(r.FioJob.Read.Clat.Percentile, "30.000000") / 1000,
-					P40:    getPercentile(r.FioJob.Read.Clat.Percentile, "40.000000") / 1000,
-					P50:    getPercentile(r.FioJob.Read.Clat.Percentile, "50.000000") / 1000,
-					P60:    getPercentile(r.FioJob.Read.Clat.Percentile, "60.000000") / 1000,
-					P70:    getPercentile(r.FioJob.Read.Clat.Percentile, "70.000000") / 1000,
-					P80:    getPercentile(r.FioJob.Read.Clat.Percentile, "80.000000") / 1000,
-					P90:    getPercentile(r.FioJob.Read.Clat.Percentile, "90.000000") / 1000,
-					P95:    getPercentile(r.FioJob.Read.Clat.Percentile, "95.000000") / 1000,
-					P99:    getPercentile(r.FioJob.Read.Clat.Percentile, "99.000000") / 1000,
-					P99_5:  getPercentile(r.FioJob.Read.Clat.Percentile, "99.500000") / 1000,
-					P99_9:  getPercentile(r.FioJob.Read.Clat.Percentile, "99.900000") / 1000,
-					P99_95: getPercentile(r.FioJob.Read.Clat.Percentile, "99.950000") / 1000,
-					P99_99: getPercentile(r.FioJob.Read.Clat.Percentile, "99.990000") / 1000,
-				}
+				testResult.Percentiles = percentilesUs(r.FioJob.Read.Clat.Percentile)
+			}
+			if len(r.FioJob.Write.Clat.Percentile) > 0 {
+				write := percentilesUs(r.FioJob.Write.Clat.Percentile)
+				testResult.WritePercentiles = &write
 			}
 
 			// Populate CPU usage
