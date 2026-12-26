@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -652,8 +653,10 @@ func TestAggregateLatencySampleStddev(t *testing.T) {
 // stubbornFio replaces fio with a script that starts a worker process,
 // records both process IDs in the returned files and then waits. With
 // ignoreInterrupt the script itself ignores SIGINT as well; its worker
-// always does.
-func stubbornFio(t *testing.T, ignoreInterrupt bool) (started, pids string) {
+// always does. With detached the worker is the leader of a session of its
+// own, as the workers of the real fio are, and so outside fio's process
+// group.
+func stubbornFio(t *testing.T, ignoreInterrupt, detached bool) (started, pids string) {
 	t.Helper()
 	dir := t.TempDir()
 	started = filepath.Join(dir, "started")
@@ -662,6 +665,13 @@ func stubbornFio(t *testing.T, ignoreInterrupt bool) (started, pids string) {
 	if ignoreInterrupt {
 		trap = "trap '' INT"
 	}
+	worker := "exec sleep 300"
+	if detached {
+		if _, err := exec.LookPath("setsid"); err != nil {
+			t.Skip("setsid is not installed")
+		}
+		worker = "exec setsid sleep 300"
+	}
 	script := filepath.Join(dir, "fio")
 	body := fmt.Sprintf(`#!/bin/sh
 case "$*" in
@@ -669,11 +679,11 @@ case "$*" in
 *) exit 0 ;;
 esac
 %[1]s
-(trap '' INT; exec sleep 300) &
+(trap '' INT; %[4]s) &
 echo "$$ $!" > %[2]q
 touch %[3]q
 wait
-`, trap, pids, started)
+`, trap, pids, started, worker)
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -728,7 +738,15 @@ func assertProcessesGone(t *testing.T, pidsFile string) {
 // One interrupt stops fio and every process it started, also a worker that
 // does not react to SIGINT, without waiting for the stop timeout.
 func TestRunTestInterruptStopsWorkers(t *testing.T) {
-	started, pids := stubbornFio(t, false)
+	for _, detached := range []bool{false, true} {
+		t.Run(fmt.Sprintf("detached=%v", detached), func(t *testing.T) {
+			testInterruptStopsWorkers(t, detached)
+		})
+	}
+}
+
+func testInterruptStopsWorkers(t *testing.T, detached bool) {
+	started, pids := stubbornFio(t, false, detached)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
@@ -750,7 +768,15 @@ func TestRunTestInterruptStopsWorkers(t *testing.T) {
 // A second interrupt does not wait for a fio that ignores the first one:
 // fio and its workers are killed at once.
 func TestRunTestSecondInterruptKills(t *testing.T) {
-	started, pids := stubbornFio(t, true)
+	for _, detached := range []bool{false, true} {
+		t.Run(fmt.Sprintf("detached=%v", detached), func(t *testing.T) {
+			testSecondInterruptKills(t, detached)
+		})
+	}
+}
+
+func testSecondInterruptKills(t *testing.T, detached bool) {
+	started, pids := stubbornFio(t, true, detached)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	force, kill := context.WithCancel(context.Background())

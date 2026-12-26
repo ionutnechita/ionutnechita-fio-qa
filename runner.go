@@ -108,12 +108,15 @@ func runTest(ctx, force context.Context, test FioTest) TestResult {
 }
 
 // runFio runs fio with args and returns what it printed. fio runs in a
-// process group of its own, so that it can be signalled together with the
-// worker processes it starts.
+// process group of its own, so that a Ctrl-C on the terminal reaches it
+// through this tool only.
 //
-// When ctx is cancelled the group gets SIGINT, on which fio stops its
-// workers and exits. If force is cancelled too, or fio has not exited after
-// fioStopTimeout, the group is killed. interrupted tells that fio was
+// When ctx is cancelled fio gets SIGINT, on which it stops its workers and
+// exits. If force is cancelled too, or fio has not exited after
+// fioStopTimeout, fio is killed, and so is every process it started: fio's
+// workers are each the leader of a session of their own, so a signal to
+// fio's process group does not reach them, and they would otherwise keep
+// doing IO until their runtime is over. interrupted tells that fio was
 // signalled; a fio that exited on its own before that is not interrupted,
 // whatever ctx says afterwards.
 func runFio(ctx, force context.Context, args []string) (output []byte, interrupted bool, err error) {
@@ -135,9 +138,10 @@ func runFio(ctx, force context.Context, args []string) (output []byte, interrupt
 	if err != nil {
 		return nil, false, err
 	}
+	pid := cmd.Process.Pid
 	// The group ID is fio's process ID. Errors are ignored: the group is
 	// gone once all of its processes have exited.
-	signalGroup := func(sig syscall.Signal) { _ = syscall.Kill(-cmd.Process.Pid, sig) }
+	signalGroup := func(sig syscall.Signal) { _ = syscall.Kill(-pid, sig) }
 
 	var buf bytes.Buffer
 	copied := make(chan struct{})
@@ -152,18 +156,27 @@ func runFio(ctx, force context.Context, args []string) (output []byte, interrupt
 	case err = <-exited:
 	case <-ctx.Done():
 		interrupted = true
+		// Listed before fio is told to stop: once fio is gone its
+		// workers cannot be found through it any more.
+		workers := descendants(pid)
+		killAll := func() {
+			signalGroup(syscall.SIGKILL)
+			killProcesses(workers)
+		}
 		signalGroup(syscall.SIGINT)
 		stopTimer := time.NewTimer(fioStopTimeout)
 		select {
 		case err = <-exited:
 			// fio is gone; a worker that did not stop with it must
 			// not be left behind.
-			signalGroup(syscall.SIGKILL)
+			killAll()
 		case <-force.Done():
-			signalGroup(syscall.SIGKILL)
+			workers = append(workers, descendants(pid)...)
+			killAll()
 			err = <-exited
 		case <-stopTimer.C:
-			signalGroup(syscall.SIGKILL)
+			workers = append(workers, descendants(pid)...)
+			killAll()
 			err = <-exited
 		}
 		stopTimer.Stop()
