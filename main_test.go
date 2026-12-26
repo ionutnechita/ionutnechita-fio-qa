@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // runWithFakeFio runs the whole tool in an empty directory with two test
@@ -130,4 +132,86 @@ func TestRunExitsOneWithoutTestCases(t *testing.T) {
 	if status != 1 {
 		t.Errorf("exit status = %d, want 1", status)
 	}
+}
+
+// An interrupt stops the run but not the reporting: fio is told to stop, its
+// output file is removed, the tests that did run are reported and saved, and
+// the exit status says the run was cut short.
+func TestRunInterrupted(t *testing.T) {
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	script := filepath.Join(dir, "fio")
+	body := fmt.Sprintf(`#!/bin/sh
+case "$*" in
+*--name=*) touch %q; exec sleep 30 ;;
+esac
+exit 0
+`, started)
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := fioBinary
+	fioBinary = script
+	t.Cleanup(func() { fioBinary = old })
+
+	work := filepath.Join(dir, "work")
+	tmp := filepath.Join(dir, "tmp")
+	for _, d := range []string{work, tmp} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("TMPDIR", tmp)
+	cases := `{"tests": [{"name": "first"}, {"name": "second"}]}`
+	if err := os.WriteFile(filepath.Join(work, "fio-testcases.json"), []byte(cases), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(work)
+
+	// Interrupt this process once the first fio run has started.
+	go func() {
+		for i := 0; i < 500; i++ {
+			if _, err := os.Stat(started); err == nil {
+				syscall.Kill(os.Getpid(), syscall.SIGINT)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+
+	outFile, err := os.Create(filepath.Join(dir, "stdout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = outFile
+	begin := time.Now()
+	status := run()
+	elapsed := time.Since(begin)
+	os.Stdout = stdout
+	outFile.Close()
+	printed, err := os.ReadFile(outFile.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := string(printed)
+
+	if status != 130 {
+		t.Errorf("exit status = %d, want 130\n%s", status, output)
+	}
+	if elapsed > 10*time.Second {
+		t.Errorf("run took %v after the interrupt; fio was not stopped", elapsed)
+	}
+	for _, want := range []string{"interrupted", "1 of 2 tests not run", "Results saved to: test_results-"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("output does not contain %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "[2/2]") {
+		t.Errorf("the second test started after the interrupt:\n%s", output)
+	}
+	if len(savedResults(t)) != 1 {
+		t.Errorf("results files = %v, want one", savedResults(t))
+	}
+	assertEmptyDir(t, tmp)
 }

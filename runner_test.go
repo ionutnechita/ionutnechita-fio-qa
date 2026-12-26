@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -307,7 +308,7 @@ func assertEmptyDir(t *testing.T, dir string) {
 func TestRunTestPassed(t *testing.T) {
 	tmpDir := fakeFio(t, filepath.Join("testdata", "fio-randrw.json"), 0)
 
-	r := runTest(FioTest{Name: "rw", Description: "mixed"})
+	r := runTest(context.Background(), FioTest{Name: "rw", Description: "mixed"})
 	if r.Status != "PASSED" || r.Error != nil {
 		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
 	}
@@ -320,7 +321,7 @@ func TestRunTestPassed(t *testing.T) {
 func TestRunTestFioFails(t *testing.T) {
 	tmpDir := fakeFio(t, filepath.Join("testdata", "fio-randrw.json"), 1)
 
-	r := runTest(FioTest{Name: "rw"})
+	r := runTest(context.Background(), FioTest{Name: "rw"})
 	if r.Status != "FAILED" || r.Error == nil {
 		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
 	}
@@ -337,7 +338,7 @@ func TestRunTestUnparsableOutput(t *testing.T) {
 	}
 	tmpDir := fakeFio(t, garbage, 0)
 
-	r := runTest(FioTest{Name: "rw"})
+	r := runTest(context.Background(), FioTest{Name: "rw"})
 	if r.Status != "FAILED" || r.Error == nil {
 		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
 	}
@@ -348,7 +349,7 @@ func TestRunTestUnparsableOutput(t *testing.T) {
 func TestRunTestNameWithSlash(t *testing.T) {
 	tmpDir := fakeFio(t, filepath.Join("testdata", "fio-randrw.json"), 0)
 
-	r := runTest(FioTest{Name: "nvme/randrw"})
+	r := runTest(context.Background(), FioTest{Name: "nvme/randrw"})
 	if r.Status != "PASSED" {
 		t.Fatalf("status = %q, error = %v", r.Status, r.Error)
 	}
@@ -364,7 +365,7 @@ func TestRunTestNoJobs(t *testing.T) {
 	}
 	fakeFio(t, empty, 0)
 
-	r := runTest(FioTest{Name: "rw"})
+	r := runTest(context.Background(), FioTest{Name: "rw"})
 	if r.Status != "FAILED" {
 		t.Fatalf("status = %q", r.Status)
 	}

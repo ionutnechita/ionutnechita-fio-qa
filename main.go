@@ -1,11 +1,18 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 )
+
+// exitInterrupted is the exit status after SIGINT or SIGTERM, following the
+// shell convention of 128 plus the signal number of SIGINT.
+const exitInterrupted = 130
 
 func main() {
 	os.Exit(run())
@@ -33,18 +40,31 @@ func run() int {
 	fmt.Printf("Loaded %d test cases\n", len(testCases.Tests))
 	fmt.Println()
 
+	// On SIGINT or SIGTERM stop fio and skip the remaining tests, but still
+	// report and save what has run so far.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	// Run all tests and collect results
 	var results []TestResult
 	for i, test := range testCases.Tests {
+		if ctx.Err() != nil {
+			break
+		}
 		fmt.Printf("[%d/%d] Running test: %s\n", i+1, len(testCases.Tests), test.Description)
 		fmt.Println(strings.Repeat("=", 80))
 
-		result := runTest(test)
+		result := runTest(ctx, test)
 		results = append(results, result)
 
 		// Display individual test result
 		displayTestResult(os.Stdout, result)
 		fmt.Println()
+	}
+
+	interrupted := ctx.Err() != nil
+	if interrupted {
+		fmt.Printf("Interrupted: %d of %d tests not run\n", len(testCases.Tests)-len(results), len(testCases.Tests))
 	}
 
 	// Display summary of all tests
@@ -58,6 +78,10 @@ func run() int {
 		fmt.Printf("Warning: Failed to save results to JSON: %v\n", err)
 	} else {
 		fmt.Printf("\nResults saved to: %s\n", filename)
+	}
+
+	if interrupted {
+		return exitInterrupted
 	}
 
 	// A failed test fails the run, so the tool can gate a CI job. The

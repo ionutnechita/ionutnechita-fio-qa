@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -36,7 +37,13 @@ func checkFioInstalled() bool {
 	return err == nil
 }
 
-func runTest(test FioTest) TestResult {
+// fioStopTimeout is how long fio gets to stop after it was interrupted before
+// it is killed.
+const fioStopTimeout = 10 * time.Second
+
+// runTest runs one test case with fio. Cancelling ctx interrupts fio and
+// fails the test.
+func runTest(ctx context.Context, test FioTest) TestResult {
 	result := TestResult{
 		TestName:    test.Name,
 		Description: test.Description,
@@ -60,11 +67,21 @@ func runTest(test FioTest) TestResult {
 	defer os.Remove(tmpFile)
 	args = append(args, "--output-format=json", fmt.Sprintf("--output=%s", tmpFile))
 
-	// Run fio command
-	cmd := exec.Command(fioBinary, args...)
+	// Run fio command. On cancellation fio gets SIGINT, on which it stops
+	// its worker processes itself; killing it outright would orphan them.
+	cmd := exec.CommandContext(ctx, fioBinary, args...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = fioStopTimeout
 	output, err := cmd.CombinedOutput()
 
 	result.Duration = time.Since(start)
+
+	// An interrupted fio may still exit 0 with the statistics of a partial
+	// run; those are not the result of the test that was asked for.
+	if ctx.Err() != nil {
+		result.Error = fmt.Errorf("interrupted before fio finished")
+		return result
+	}
 
 	if err != nil {
 		result.Error = fmt.Errorf("fio command failed: %v\nOutput: %s", err, string(output))
