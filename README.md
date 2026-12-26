@@ -274,6 +274,7 @@ rm -f test_results-*.json
 ```bash
 gofmt -l .        # must print nothing
 go vet ./...
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 go test ./...     # does not need fio; uses fixtures and a stub fio script
 ```
 
