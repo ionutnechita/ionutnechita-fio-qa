@@ -120,10 +120,11 @@ Notes on the numbers:
   switches and page faults are summed, CPU usage is averaged, and latency
   min/max/avg/stddev are computed over the IOs of all jobs, which is what fio
   itself reports with `group_reporting`. Three kinds of values cannot be
-  derived from per-job numbers and are bounds instead: IOPS/BW Min and Max
-  are the sums of the per-job values, IOPS StdDev assumes the jobs vary
-  independently, and each latency percentile is the highest of the jobs'
-  percentiles. Use `"group_reporting": true` when those values matter.
+  derived from per-job numbers: IOPS/BW Min and Max are the sums of the
+  per-job values and each latency percentile is the highest of the jobs'
+  percentiles, which are bounds on the real values, and IOPS StdDev is an
+  estimate that assumes the jobs vary independently of each other. Use
+  `"group_reporting": true` when those values matter.
 
 ### JSON Output
 

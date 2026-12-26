@@ -9,14 +9,16 @@ import "math"
 //
 // Exact from the per-job numbers: IOPS, bandwidth and IO counts (sums), the
 // latency minimum, maximum, mean (weighted by sample count) and standard
-// deviation (pooled), the CPU percentages (mean, as fio's group reporting
-// does) and the context switch and page fault counts (sums).
+// deviation (see aggregateLatency) and the context switch and page fault
+// counts (sums). The CPU percentages are the mean over the jobs, which is
+// what fio's group reporting gives for jobs that ran equally long.
 //
-// Not recoverable from the per-job numbers, and filled with the closest
-// bound instead: the minimum and maximum of the sampled IOPS and bandwidth
-// are the sums of the per-job values (the group cannot have gone lower or
-// higher), their standard deviation assumes the jobs vary independently,
-// and each latency percentile is the highest of the jobs' percentiles.
+// Not recoverable from the per-job numbers: the minimum and maximum of the
+// sampled IOPS and bandwidth are the sums of the per-job values, which are
+// bounds (the group cannot have gone lower or higher); each latency
+// percentile is the highest of the jobs' percentiles, an upper bound; and
+// the standard deviation of the sampled IOPS and bandwidth is an estimate
+// that assumes the jobs vary independently of each other, not a bound.
 func aggregateJobs(jobs []FioJobResult) FioJobResult {
 	if len(jobs) == 0 {
 		return FioJobResult{}
@@ -81,9 +83,15 @@ func aggregateIO(ios []FioIO) FioIO {
 // job counts by its number of samples (fio's "N"); output without it is
 // weighted by the job's IO count, given in counts, as long as the job
 // recorded a latency at all.
+//
+// The standard deviation is the sample one (divided by N-1), as fio's own
+// is: the squared deviations within each job, (N_i-1)*stddev_i^2, plus those
+// of each job's mean from the overall mean, N_i*(mean_i-mean)^2. This is
+// what fio computes when it merges the jobs for group_reporting.
 func aggregateLatency(lats []FioLatNs, counts []float64) FioLatNs {
 	var total FioLatNs
-	var n, sum, sumSquares float64
+	weights := make([]float64, len(lats))
+	var n, sum float64
 	for i, l := range lats {
 		weight := l.N
 		if weight == 0 && (l.Mean != 0 || l.Max != 0) {
@@ -92,13 +100,13 @@ func aggregateLatency(lats []FioLatNs, counts []float64) FioLatNs {
 		if weight == 0 {
 			continue
 		}
+		weights[i] = weight
 		if n == 0 || l.Min < total.Min {
 			total.Min = l.Min
 		}
 		total.Max = math.Max(total.Max, l.Max)
 		n += weight
 		sum += weight * l.Mean
-		sumSquares += weight * (l.Stddev*l.Stddev + l.Mean*l.Mean)
 		for key, value := range l.Percentile {
 			if total.Percentile == nil {
 				total.Percentile = make(map[string]float64, len(l.Percentile))
@@ -113,8 +121,16 @@ func aggregateLatency(lats []FioLatNs, counts []float64) FioLatNs {
 	}
 	total.N = n
 	total.Mean = sum / n
-	if variance := sumSquares/n - total.Mean*total.Mean; variance > 0 {
-		total.Stddev = math.Sqrt(variance)
+	if n > 1 {
+		var squares float64
+		for i, l := range lats {
+			if weights[i] == 0 {
+				continue
+			}
+			delta := l.Mean - total.Mean
+			squares += math.Max(weights[i]-1, 0)*l.Stddev*l.Stddev + weights[i]*delta*delta
+		}
+		total.Stddev = math.Sqrt(squares / (n - 1))
 	}
 	return total
 }

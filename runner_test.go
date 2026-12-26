@@ -554,10 +554,11 @@ func TestApplyFioOutputAggregatesJobs(t *testing.T) {
 	readLat := (readIOs1*readLat1 + readIOs2*readLat2) / (readIOs1 + readIOs2)
 	writeLat := (writeIOs1*writeLat1 + writeIOs2*writeLat2) / (writeIOs1 + writeIOs2)
 	allIOs := readIOs1 + readIOs2 + writeIOs1 + writeIOs2
-	// Pooled standard deviation of the read latency, from each job's
-	// sample count, mean and standard deviation.
-	readStddev := math.Sqrt((readIOs1*(49584.448811*49584.448811+readLat1*readLat1)+
-		readIOs2*(45826.070248*45826.070248+readLat2*readLat2))/(readIOs1+readIOs2) - readLat*readLat)
+	// Sample standard deviation of the read latency over both jobs, from
+	// each job's sample count, mean and standard deviation.
+	readStddev := math.Sqrt(((readIOs1-1)*49584.448811*49584.448811 + readIOs1*(readLat1-readLat)*(readLat1-readLat) +
+		(readIOs2-1)*45826.070248*45826.070248 + readIOs2*(readLat2-readLat)*(readLat2-readLat)) /
+		(readIOs1 + readIOs2 - 1))
 
 	job := r.FioJob
 	checks := []struct {
@@ -611,5 +612,36 @@ func TestAggregateJobsSingleJob(t *testing.T) {
 	}
 	if got := aggregateJobs(out.Jobs); !reflect.DeepEqual(got, out.Jobs[0]) {
 		t.Errorf("a single job was changed by aggregation")
+	}
+}
+
+// fio's standard deviation is the sample one (divided by N-1), so combining
+// jobs must give the sample standard deviation of all their IOs together:
+// the spread within each job plus the spread between the jobs' means.
+func TestAggregateLatencySampleStddev(t *testing.T) {
+	// Job one measured 1 and 3, job two 5 and 7.
+	lats := []FioLatNs{
+		{Min: 1, Max: 3, Mean: 2, Stddev: math.Sqrt2, N: 2},
+		{Min: 5, Max: 7, Mean: 6, Stddev: math.Sqrt2, N: 2},
+	}
+	got := aggregateLatency(lats, []float64{2, 2})
+	// 1, 3, 5, 7: mean 4, squared deviations 9+1+1+9 over N-1 = 3.
+	if want := math.Sqrt(20.0 / 3); !almostEqual(got.Stddev, want) || got.Mean != 4 || got.N != 4 {
+		t.Errorf("mean = %v, stddev = %v, N = %v; want 4, %v, 4", got.Mean, got.Stddev, got.N, want)
+	}
+
+	// One sample per job: the spread comes from the means alone.
+	single := aggregateLatency([]FioLatNs{
+		{Min: 10, Max: 10, Mean: 10, N: 1},
+		{Min: 20, Max: 20, Mean: 20, N: 1},
+	}, []float64{1, 1})
+	if want := math.Sqrt(50); !almostEqual(single.Stddev, want) {
+		t.Errorf("stddev of 10 and 20 = %v, want %v", single.Stddev, want)
+	}
+
+	// A single sample in all has no deviation, and must not divide by zero.
+	one := aggregateLatency([]FioLatNs{{Min: 10, Max: 10, Mean: 10, N: 1}, {}}, []float64{1, 0})
+	if one.Stddev != 0 || one.Mean != 10 || one.Min != 10 {
+		t.Errorf("single sample: %+v", one)
 	}
 }
