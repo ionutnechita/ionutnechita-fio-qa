@@ -17,7 +17,15 @@ var update = flag.Bool("update", false, "rewrite the golden files under testdata
 // TestMain pins the width of ambiguous-width characters (such as μ). The
 // table library otherwise picks it from the locale and terminal, and under a
 // CJK locale the golden files would no longer match.
+//
+// With FIO_QA_TEST_FIO set the test binary is the tool itself instead, with
+// that file as fio: this is how a test runs the tool as a process of its
+// own, which it can then kill.
 func TestMain(m *testing.M) {
+	if fio := os.Getenv("FIO_QA_TEST_FIO"); fio != "" {
+		fioBinary = fio
+		os.Exit(run())
+	}
 	twwidth.SetEastAsian(false)
 	os.Exit(m.Run())
 }

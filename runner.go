@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"syscall"
 	"time"
 )
@@ -132,8 +133,25 @@ func runFio(ctx, force context.Context, args []string) (output []byte, interrupt
 	cmd := exec.Command(fioBinary, args...)
 	cmd.Stdout = pw
 	cmd.Stderr = pw
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	err = cmd.Start()
+	// Should this tool be killed, the kernel sends fio SIGTERM, on which
+	// it stops its workers, instead of leaving it to run the test to its
+	// end with nobody waiting for the result.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
+	// That signal is sent when the thread that started fio ends, not the
+	// process, so fio is started and waited for on a thread that does
+	// nothing else in between.
+	started := make(chan error, 1)
+	exited := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		err := cmd.Start()
+		started <- err
+		if err == nil {
+			exited <- cmd.Wait()
+		}
+	}()
+	err = <-started
 	pw.Close()
 	if err != nil {
 		return nil, false, err
@@ -149,9 +167,6 @@ func runFio(ctx, force context.Context, args []string) (output []byte, interrupt
 		_, _ = io.Copy(&buf, pr)
 		close(copied)
 	}()
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-
 	select {
 	case err = <-exited:
 	case <-ctx.Done():

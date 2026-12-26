@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -256,4 +258,58 @@ func TestRunSignalAfterLastTest(t *testing.T) {
 			t.Errorf("%s: exit status = %d, want %d", tc.name, got, tc.want)
 		}
 	}
+}
+
+// When the tool itself is killed it cannot stop fio any more; fio is then
+// told to stop by the kernel instead of running the test to its end.
+func TestFioStopsWhenToolIsKilled(t *testing.T) {
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	terminated := filepath.Join(dir, "terminated")
+	script := filepath.Join(dir, "fio")
+	body := fmt.Sprintf(`#!/bin/sh
+case "$*" in
+*--name=*) ;;
+*) exit 0 ;;
+esac
+trap 'touch %q; exit 0' TERM
+echo $$ > %q
+sleep 300 &
+wait
+`, terminated, started)
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cases := `{"tests": [{"name": "first"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "fio-testcases.json"), []byte(cases), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := exec.Command(os.Args[0])
+	tool.Dir = dir
+	tool.Env = append(os.Environ(), "FIO_QA_TEST_FIO="+script, "TMPDIR="+dir)
+	if err := tool.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitForFile(t, started)
+	// Whatever happens, the stand-in must not outlive the test.
+	t.Cleanup(func() {
+		if pid, err := os.ReadFile(started); err == nil {
+			if n, err := strconv.Atoi(strings.TrimSpace(string(pid))); err == nil {
+				syscall.Kill(-n, syscall.SIGKILL)
+			}
+		}
+	})
+	if err := tool.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	tool.Wait()
+
+	for i := 0; i < 300; i++ {
+		if _, err := os.Stat(terminated); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Error("fio was not told to stop when the tool was killed")
 }
