@@ -24,6 +24,7 @@ type TestResult struct {
 	Duration       time.Duration
 	Status         string
 	Error          error
+	Interrupted    bool          // fio was stopped by a signal to this tool
 	FioJob         *FioJobResult // all jobs combined, see aggregateJobs
 	JobCount       int           // jobs in fio's output
 	DiskUtil       []FioDiskUtil
@@ -80,6 +81,7 @@ func runTest(ctx context.Context, test FioTest) TestResult {
 	// An interrupted fio may still exit 0 with the statistics of a partial
 	// run; those are not the result of the test that was asked for.
 	if ctx.Err() != nil {
+		result.Interrupted = true
 		result.Error = fmt.Errorf("interrupted before fio finished")
 		return result
 	}

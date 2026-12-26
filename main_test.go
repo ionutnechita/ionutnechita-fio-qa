@@ -215,3 +215,29 @@ exit 0
 	}
 	assertEmptyDir(t, tmp)
 }
+
+// A signal that arrives when the last test has already finished cut nothing
+// short: the run ends by the outcome of its tests, not as interrupted.
+func TestRunSignalAfterLastTest(t *testing.T) {
+	passed := TestResult{Status: "PASSED"}
+	failed := TestResult{Status: "FAILED"}
+	cut := TestResult{Status: "FAILED", Interrupted: true}
+	for _, tc := range []struct {
+		name    string
+		results []TestResult
+		total   int
+		want    int
+	}{
+		{"all passed", []TestResult{passed, passed}, 2, 0},
+		{"one failed", []TestResult{passed, failed}, 2, 1},
+		{"test cut short", []TestResult{passed, cut}, 2, exitInterrupted},
+		{"last test cut short", []TestResult{cut}, 1, exitInterrupted},
+		{"tests not run", []TestResult{passed}, 2, exitInterrupted},
+		{"nothing run", nil, 2, exitInterrupted},
+		{"no tests", nil, 0, 0},
+	} {
+		if got := exitStatus(tc.results, tc.total); got != tc.want {
+			t.Errorf("%s: exit status = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}

@@ -62,9 +62,10 @@ func run() int {
 		fmt.Println()
 	}
 
-	interrupted := ctx.Err() != nil
-	if interrupted {
-		fmt.Printf("Interrupted: %d of %d tests not run\n", len(testCases.Tests)-len(results), len(testCases.Tests))
+	// A signal that arrived after the last test finished cut nothing short.
+	notRun := len(testCases.Tests) - len(results)
+	if wasInterrupted(results, len(testCases.Tests)) {
+		fmt.Printf("Interrupted: %d of %d tests not run\n", notRun, len(testCases.Tests))
 	}
 
 	// Display summary of all tests
@@ -80,12 +81,30 @@ func run() int {
 		fmt.Printf("\nResults saved to: %s\n", filename)
 	}
 
-	if interrupted {
+	return exitStatus(results, len(testCases.Tests))
+}
+
+// wasInterrupted reports whether a signal cut the run short: a test was
+// stopped by it or, of total tests, some were not run at all.
+func wasInterrupted(results []TestResult, total int) bool {
+	if len(results) < total {
+		return true
+	}
+	for _, r := range results {
+		if r.Interrupted {
+			return true
+		}
+	}
+	return false
+}
+
+// exitStatus returns the exit status for a run of total tests that got as
+// far as results. A failed test fails the run, so the tool can gate a CI
+// job.
+func exitStatus(results []TestResult, total int) int {
+	if wasInterrupted(results, total) {
 		return exitInterrupted
 	}
-
-	// A failed test fails the run, so the tool can gate a CI job. The
-	// status is set only here, after the report and the results file.
 	for _, r := range results {
 		if r.Status != "PASSED" {
 			return 1
